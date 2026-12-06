@@ -65,16 +65,36 @@ def principal_from_placeholder(value: str) -> str | None:
     return value[len(PLACEHOLDER_PREFIX) : -len(PLACEHOLDER_SUFFIX)].lower()
 
 
+#: Headers other than ``Authorization`` that carry a credential by definition.
+_CREDENTIAL_HEADERS = {"cookie", "x-api-key", "api-key"}
+
+
 def mask_authorization(headers: Mapping[str, str] | None, principal: str | None) -> dict[str, str]:
-    """Replace the bearer token in the headers with a placeholder.
+    """Replace credentials in the headers so no secret travels with a bundle.
 
     A proof bundle is meant to be shared - it goes into a ticket, a pull
     request, a report. A secret must not travel with it.
+
+    A ``Bearer`` credential becomes the replayable placeholder. Any other
+    ``Authorization`` scheme (``Basic`` and friends), a bare credential, and
+    the other credential-bearing headers (``Cookie``, ``X-Api-Key``,
+    ``Api-Key``) are redacted outright: the replay resolver only knows how to
+    restore a bearer placeholder, so pretending to preserve those schemes
+    would silently change the credential on replay.
     """
     masked: dict[str, str] = {}
     for name, value in (headers or {}).items():
-        if name.lower() == "authorization" and value.lower().startswith("bearer "):
-            masked[name] = f"Bearer {placeholder_for(principal)}"
+        lowered = name.lower()
+        if lowered == "authorization" and value:
+            stripped = value.strip()
+            if stripped.lower().startswith("bearer "):
+                masked[name] = f"Bearer {placeholder_for(principal)}"
+            elif " " in stripped:
+                masked[name] = f"{stripped.split(' ', 1)[0]} ***"
+            else:
+                masked[name] = "***"
+        elif lowered in _CREDENTIAL_HEADERS and value:
+            masked[name] = "***"
         else:
             masked[name] = value
     return masked

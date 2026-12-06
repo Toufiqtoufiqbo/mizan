@@ -21,12 +21,22 @@ the part that is still missing in the ecosystem:
 
 ## Install
 
-```bash
-pip install -e .
-```
+Prerequisite: Python 3.11 or newer. Only scan applications you own or are
+authorised to test.
 
-PostgreSQL support is an optional extra; the base installation does not pull in
-a database driver:
+Choose the install for what you run — the extras are independent, and
+installing one does not install another backend:
+
+| Use | Install |
+|---|---|
+| CLI (`demo`, `learn`, `attack`, `replay`, generic/SQLite `twin`) | `pip install -e .` |
+| PostgreSQL support | `pip install -e '.[postgres]'` |
+| Redis L7 evidence | `pip install -e '.[redis]'` |
+| Control plane (`mizan.server`) and `mizan self-scan` | `pip install -e '.[server]'` |
+| Development / full test suite | `pip install -e '.[dev]'` |
+
+The base installation pulls in no database driver and no web server.
+PostgreSQL support is an optional extra:
 
 ```bash
 pip install -e '.[postgres]'
@@ -43,9 +53,26 @@ pip install -e '.[redis]'
 ```
 
 The Redis L7 fixture uses a real Redis server reachable through
-`MIZAN_TEST_REDIS_DSN`. Its keys live under a per-test-session namespace
+`MIZAN_TEST_REDIS_DSN` (or a local `MIZAN_REDIS_SERVER` binary for fixture
+tests). Its keys live under a per-test-session namespace
 (`MIZAN_REDIS_NAMESPACE`), and cleanup deletes only that namespace. See
 `V2_REAL_EVENT_SOURCE_REPORT.md` for the verified scope and limitations.
+
+The control plane is a separate optional extra. There is no default
+credential, and its built-in tokens are a development mechanism, not a
+production identity provider:
+
+```bash
+pip install -e '.[server]'
+MIZAN_SERVER_USERS='alice=change-me' python -m mizan.server --port 8000
+```
+
+Scan targets are restricted by `MIZAN_ALLOWED_TARGETS` (loopback by default);
+widen that list only deliberately, for targets you own.
+
+If an optional feature stops with its install command in the error — for
+example `pip install 'mizan[server]'` or the PostgreSQL `'.[postgres]'`
+message — install that extra; the base install omits it on purpose.
 
 ## v1 quickstart
 
@@ -668,8 +695,8 @@ Law capability matrix (honest reporting; missing evidence is never clean):
 | L4 (field-based) | SUPPORTED | SUPPORTED | trusted protected-field policy + persisted mutation (`MIZAN_V1_CAPABILITY_MATRIX.md`) |
 | L5 | SUPPORTED | PARTIAL | POST-only race probe, executed on an isolated worker |
 | L6 (bounds + single-use) | SUPPORTED | SUPPORTED | explicit scoped invariants verified from database state |
-| L7 cache | SUPPORTED | SUPPORTED | PostgreSQL-backed cache evidence provider |
-| L7 queue | SUPPORTED | SUPPORTED | PostgreSQL-backed queue evidence provider |
+| L7 cache | SUPPORTED | SUPPORTED | PostgreSQL-backed cache evidence provider, and Redis fixture via `.[redis]` |
+| L7 queue | SUPPORTED | SUPPORTED | PostgreSQL-backed queue evidence provider, and Redis fixture via `.[redis]` (queue visibility/read semantics) |
 | L7 logs / metrics | UNSUPPORTED | UNSUPPORTED | deferred from v1 |
 
 `mizan replay` re-executes the recorded producer/consumer HTTP sequence against

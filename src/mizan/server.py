@@ -310,8 +310,14 @@ def validate_target(target: str) -> str:
         host = host[1:-1]
     if host not in ALLOWED_TARGET_HOSTS:
         raise HTTPException(status_code=400, detail=f"target host is not allowed: {host}")
-    if ALLOWED_TARGET_PORTS and (parts.port or 0) not in ALLOWED_TARGET_PORTS:
-        raise HTTPException(status_code=400, detail=f"target port is not allowed: {parts.port}")
+    try:
+        port = parts.port
+    except ValueError:
+        # urlsplit rejects a non-numeric or out-of-range port by raising; a bad
+        # target is a client error (400), not an unhandled server error (500).
+        raise HTTPException(status_code=400, detail="target port is not allowed") from None
+    if ALLOWED_TARGET_PORTS and (port or 0) not in ALLOWED_TARGET_PORTS:
+        raise HTTPException(status_code=400, detail=f"target port is not allowed: {port}")
     return target
 
 

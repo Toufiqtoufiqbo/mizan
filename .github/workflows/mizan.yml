@@ -313,6 +313,9 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Install the standalone server extra
+        run: pip install -e ".[server]"
+
       - name: Install
         run: pip install -e ".[dev]"
 
