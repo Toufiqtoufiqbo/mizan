@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -23,6 +24,49 @@ def test_base_install_does_not_require_the_postgres_driver() -> None:
 def test_optional_postgres_group_declares_the_driver() -> None:
     extras = _project()["project"]["optional-dependencies"]
     assert any(dependency.startswith("psycopg") for dependency in extras["postgres"])
+
+
+def _extras() -> dict:
+    return _project()["project"]["optional-dependencies"]
+
+
+def test_base_install_does_not_require_server_or_database_drivers() -> None:
+    dependencies = [dependency.lower() for dependency in _project()["project"]["dependencies"]]
+    assert not any(dependency.startswith(("fastapi", "uvicorn", "psycopg", "redis")) for dependency in dependencies)
+
+
+def test_server_extra_declares_fastapi_and_uvicorn() -> None:
+    """The control plane tells users to install ``mizan[server]`` - it must exist."""
+    server = [dependency.lower() for dependency in _extras()["server"]]
+    assert any(dependency.startswith("fastapi") for dependency in server)
+    assert any(dependency.startswith("uvicorn") for dependency in server)
+
+
+def test_optional_extras_do_not_imply_each_other() -> None:
+    """Installing one optional backend must not pull in another backend."""
+    extras = {name: [dependency.lower() for dependency in dependencies] for name, dependencies in _extras().items()}
+    for name in ("postgres", "redis", "server"):
+        assert name in extras, f"the {name!r} extra is not declared"
+    assert not any(d.startswith(("redis", "fastapi", "uvicorn")) for d in extras["postgres"])
+    assert not any(d.startswith(("psycopg", "fastapi", "uvicorn")) for d in extras["redis"])
+    assert not any(d.startswith(("psycopg", "redis")) for d in extras["server"])
+
+
+def test_documented_and_code_referenced_extras_exist() -> None:
+    """Every extra named in the README or in an error message must be declared."""
+    declared = set(_extras())
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    documented = set(re.findall(r"\.\[([a-z]+)\]", readme))
+    assert documented <= declared, f"README names undeclared extras: {sorted(documented - declared)}"
+    assert {"postgres", "redis", "server", "dev"} <= documented
+
+    server_source = (ROOT / "src" / "mizan" / "server.py").read_text(encoding="utf-8")
+    referenced = set(re.findall(r"mizan\[([a-z]+)\]", server_source))
+    assert referenced <= declared, f"server.py names undeclared extras: {sorted(referenced - declared)}"
+
+    postgres_source = (ROOT / "src" / "mizan" / "postgres_twin.py").read_text(encoding="utf-8")
+    referenced_postgres = set(re.findall(r"\.\[([a-z]+)\]", postgres_source))
+    assert referenced_postgres <= declared
 
 
 def test_version_matches_the_documented_release_history() -> None:

@@ -103,6 +103,28 @@ def test_the_target_rules() -> None:
         assert "not allowed" in str(error.value) or "credentials" in str(error.value), target
 
 
+def test_an_invalid_port_is_rejected_not_a_crash(monkeypatch) -> None:
+    """An out-of-range or non-numeric port is a bad target (400), not a 500.
+
+    ``urlsplit(...).port`` raises ``ValueError`` for ``:99999`` and ``:abc``;
+    the validator must convert that into the same rejection as a disallowed
+    port instead of letting it escape as an unhandled error.
+    """
+    from fastapi import HTTPException
+
+    import mizan.server as server
+
+    monkeypatch.setattr(server, "ALLOWED_TARGET_PORTS", (8000,))
+    for target in (
+        "http://127.0.0.1:99999/openapi.json",
+        "http://127.0.0.1:notaport/openapi.json",
+    ):
+        with pytest.raises(HTTPException) as error:
+            validate_target(target)
+        assert error.value.status_code == 400, target
+        assert "not allowed" in str(error.value.detail), target
+
+
 def test_the_ipv6_form_is_understood(tmp_path: Path, monkeypatch) -> None:
     import mizan.server as server
 

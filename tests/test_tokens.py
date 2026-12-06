@@ -95,6 +95,21 @@ def test_an_authorization_header_is_masked() -> None:
     assert "super-secret" not in str(masked)
 
 
+def test_non_bearer_and_other_credential_headers_are_masked() -> None:
+    """Only Bearer was masked; other credential headers leaked into bundles."""
+    headers = {
+        "Authorization": "Basic dXNlcjpwYXNz",
+        "X-Api-Key": "secret123",
+        "Cookie": "session=abc123",
+        "X-User-Id": "alice",
+    }
+    masked = mask_authorization(headers, "alice")
+    assert "dXNlcjpwYXNz" not in str(masked)
+    assert "secret123" not in str(masked)
+    assert "abc123" not in str(masked)
+    assert masked["X-User-Id"] == "alice"
+
+
 def test_the_headers_are_filled_back_when_replaying() -> None:
     resolver = TokenResolver.from_env({"MIZAN_TOKEN_ALICE": "tok-1"})
     headers = resolve_headers({"Authorization": "Bearer ${MIZAN_TOKEN_ALICE}"}, resolver)
