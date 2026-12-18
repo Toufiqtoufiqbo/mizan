@@ -422,6 +422,9 @@ jobs:
       - name: The Express fixture suite
         run: python -m pytest -q tests/test_express_validation.py
 
+      - name: External validation benchmark (four applications)
+        run: python -m benchmarks.external_validation.run --json "$RUNNER_TEMP/external-validation.json" --markdown "$RUNNER_TEMP/external-validation.md"
+
       - name: No skipped tests in the cross-framework gate
         run: |
           python -m pytest tests/test_validation_launch.py tests/test_validation_fail_closed.py tests/test_fastapi_validation.py tests/test_express_validation.py -rs --tb=no -q | tee cross.txt
