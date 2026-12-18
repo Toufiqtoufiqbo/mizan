@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import pytest
+
 from mizan.confidentiality import (
     Artifact,
     ConfidentialityPolicy,
     EvidenceState,
     PathCategory,
     PostgresCacheProvider,
+    PostgresLogsProvider,
+    PostgresMetricsProvider,
     evaluate,
     policy_from_dict,
 )
@@ -26,8 +30,9 @@ def _policy() -> ConfidentialityPolicy:
 
 def test_unsupported_category_is_not_a_finding() -> None:
     class Provider:
-        category = PathCategory.LOGS
-        name = "fake-logs"
+        # A category outside PathCategory; logs and metrics now have providers.
+        category = "tracing"
+        name = "fake-tracing"
         namespace = "x"
 
         def write(self, artifact):
@@ -44,6 +49,22 @@ def test_unsupported_category_is_not_a_finding() -> None:
 
     result = evaluate(Provider(), Artifact("a", "alice", "tenant-a", "content"), "bob", _policy())
     assert result.state is EvidenceState.UNSUPPORTED
+
+
+@pytest.mark.parametrize(
+    ("provider_class", "category", "operations"),
+    [
+        (PostgresLogsProvider, PathCategory.LOGS, ("log_write", "log_read")),
+        (PostgresMetricsProvider, PathCategory.METRICS, ("metric_write", "metric_read")),
+    ],
+)
+def test_logs_and_metrics_providers_are_implemented_categories(provider_class, category, operations) -> None:
+    provider = provider_class("postgresql://unused", namespace="unit")
+    assert provider.category is category
+    assert provider.operations == operations
+    # Reaching the policy check (not UNSUPPORTED) proves the category is active.
+    result = evaluate(provider, Artifact("a", "alice", "tenant-a", "content"), "bob", None)
+    assert result.state is EvidenceState.MISSING_POLICY
 
 
 def test_missing_policy_and_identity_fail_closed() -> None:

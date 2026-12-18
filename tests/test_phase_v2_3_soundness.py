@@ -384,5 +384,5 @@ def test_serial_and_parallel_agree(variant: str, expected: list[str], tmp_path: 
 
 def test_external_target_status_is_not_misreported() -> None:
     # The optional external-target job must be labelled SKIPPED in the report.
-    report = (ROOT / "PHASE_V2_3_SOUNDNESS_REPORT.md").read_text(encoding="utf-8")
+    report = (ROOT / "docs" / "reports" / "PHASE_V2_3_SOUNDNESS_REPORT.md").read_text(encoding="utf-8")
     assert "SKIPPED" in report and "not PASSED" in report

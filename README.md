@@ -86,6 +86,19 @@ Scan targets are restricted by `MIZAN_ALLOWED_TARGETS` (loopback by default)
 and optionally `MIZAN_ALLOWED_TARGET_PORTS`; widen those lists only
 deliberately, for targets you own.
 
+Authentication options for the control plane:
+
+| Setting | Purpose |
+|---|---|
+| `MIZAN_SERVER_USERS` | Seed users, e.g. `alice=secret,root=secret:admin` |
+| `MIZAN_SERVER_TOKEN_TTL` | Lifetime in seconds for seeded/rotated tokens (`0` = no expiry) |
+| `MIZAN_SERVER_JWT_SECRET` | Optional HS256 secret for externally issued bearer JWTs (`exp`/`nbf` checked) |
+| `MIZAN_SCAN_RATE_LIMIT` | Per-user scan submissions per minute for `mizan.server` (default `60`, `0` disables) |
+
+Admins can rotate or revoke a user's token:
+`POST /users/{id}/rotate` (returns the new token once) and
+`POST /users/{id}/revoke`. Only token hashes are stored in the database.
+
 If an optional feature stops with its install command in the error — for
 example `pip install 'mizan[server]'` or the PostgreSQL `'.[postgres]'`
 message — install that extra; the base install omits it on purpose.
@@ -95,10 +108,15 @@ message — install that extra; the base install omits it on purpose.
 ```bash
 pip install -e '.[dev]'
 python -m pytest -q                      # full suite (PostgreSQL via pgserver)
+python -m pytest -q -n auto -m "not postgres_integration and not redis_integration"  # fast unit suite
 mizan demo --out mizan-proofs            # learn, attack, write proof bundles
 mizan replay mizan-proofs --target http://127.0.0.1:8000
 mizan regress mizan-proofs/L4-... --out tests/
 ```
+
+The fast unit suite with coverage (`pytest --cov=mizan --cov-report=term-missing`)
+currently measures above 60% on the non-integration tests; CI enforces that
+floor, and `mypy` checks `core.py`, `identity.py` and `tokens.py`.
 
 PostgreSQL example: `mizan twin --backend postgres --allow-disposable --schema
 pgstore --spec openapi.json --relationship-contract contract.json --token
@@ -718,7 +736,7 @@ Law capability matrix (honest reporting; missing evidence is never clean):
 `mizan replay` re-executes the recorded producer/consumer HTTP sequence against
 the target and recomputes the result; generated L7 regressions verify the same
 application flow. Evidence comes from operations the application performed, not
-from Mīzān-created artifacts. See `PHASE_IX_L7_PROVIDER_ARCHITECTURE.md` and
+from Mīzān-created artifacts. See `docs/reports/PHASE_IX_L7_PROVIDER_ARCHITECTURE.md` and
 `MIZAN_V1_SCOPE.md`.
 
 `SUPPORTED` for PostgreSQL L4/L6 means a declared invariant is exercised and its

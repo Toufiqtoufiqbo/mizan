@@ -145,9 +145,15 @@ class ProtectedField:
     confidence: str
     authorized_roles: frozenset[str] = frozenset()
     table: str | None = None
+    #: Optional relationship grant table: a row
+    #: ``(resource_fk=<target resource>, principal_fk=<actor>)`` authorizes the
+    #: actor to set this field on that resource.
+    relationship_table: str | None = None
+    resource_fk: str | None = None
+    principal_fk: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        data = {
             "resource_type": self.resource_type,
             "field": self.field,
             "source": self.source,
@@ -155,6 +161,13 @@ class ProtectedField:
             "authorized_roles": sorted(self.authorized_roles),
             **({"table": self.table} if self.table else {}),
         }
+        if self.relationship_table:
+            data["relationship"] = {
+                "table": self.relationship_table,
+                "resource_fk": self.resource_fk,
+                "principal_fk": self.principal_fk,
+            }
+        return data
 
 
 @dataclass(frozen=True)
@@ -246,6 +259,29 @@ class RelationshipContract:
             return self
         return RelationshipContract.from_dict(self._merged_data(name, self.variants[name]), strict=strict)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize the contract back to the JSON shape ``from_dict`` reads."""
+        return {
+            "version": self.version,
+            "identity": {"endpoint": self.identity[0], "field": self.identity[1]} if self.identity else None,
+            "ownership": {
+                key: {"source": value[0], "column": value[1], **({"table": value[2]} if value[2] else {})}
+                for key, value in self.ownership.items()
+            },
+            "sharing": {
+                key: {
+                    "semantics": value[2],
+                    "resource_fk": value[0],
+                    "principal_fk": value[1],
+                    "actions": sorted(value[4]),
+                }
+                for key, value in self.sharing.items()
+            },
+            "authority": {"fields": [item.to_dict() for item in self.protected_fields]},
+            "cardinality": [item.to_dict() for item in self.cardinality],
+            "variants": dict(self.variants),
+        }
+
     @staticmethod
     def _parse_protected_fields(data: Any, *, strict: bool) -> tuple[ProtectedField, ...]:
         if data is None:
@@ -278,6 +314,28 @@ class RelationshipContract:
                 if strict:
                     raise RelationshipContractError(f"protected field {item['field']!r} has invalid authorized_roles")
                 roles = []
+            relationship_table = resource_fk = principal_fk = None
+            relationship = item.get("relationship")
+            if relationship is not None:
+                if (
+                    not isinstance(relationship, dict)
+                    or not relationship.get("table")
+                    or not relationship.get("resource_fk")
+                    or not relationship.get("principal_fk")
+                ):
+                    if strict:
+                        raise RelationshipContractError(
+                            f"protected field {item['field']!r} relationship must name"
+                            " table, resource_fk and principal_fk"
+                        )
+                else:
+                    relationship_table = str(relationship["table"])
+                    resource_fk = str(relationship["resource_fk"])
+                    principal_fk = str(relationship["principal_fk"])
+                    if strict and resource_fk == principal_fk:
+                        raise RelationshipContractError(
+                            f"protected field {item['field']!r} relationship names the same column for both keys"
+                        )
             parsed.append(
                 ProtectedField(
                     resource_type=str(item["resource_type"]),
@@ -286,6 +344,9 @@ class RelationshipContract:
                     confidence=confidence,
                     authorized_roles=frozenset(str(role) for role in roles),
                     table=str(item["table"]) if item.get("table") else None,
+                    relationship_table=relationship_table,
+                    resource_fk=resource_fk,
+                    principal_fk=principal_fk,
                 )
             )
         return tuple(parsed)
@@ -526,17 +587,30 @@ class RelationshipContract:
                 problems.append(f"{resource_type!r} has no ownership column {column!r}")
         for declaration in (*self.protected_fields, *self.cardinality):
             table = declaration.table
-            if not table:
-                continue
-            try:
-                resolved = _resolve_declared_table(schema.tables if schema is not None else (), table)
-            except RelationshipContractError:
-                resolved = None
-            if resolved is None:
-                problems.append(f"{declaration.resource_type!r} law declaration names unknown table {table!r}")
-                continue
-            if isinstance(declaration, ProtectedField) and resolved.column(declaration.field) is None:
-                problems.append(f"protected field {table}.{declaration.field} does not exist")
+            if table:
+                try:
+                    resolved = _resolve_declared_table(schema.tables if schema is not None else (), table)
+                except RelationshipContractError:
+                    resolved = None
+                if resolved is None:
+                    problems.append(f"{declaration.resource_type!r} law declaration names unknown table {table!r}")
+                elif isinstance(declaration, ProtectedField) and resolved.column(declaration.field) is None:
+                    problems.append(f"protected field {table}.{declaration.field} does not exist")
+            if isinstance(declaration, ProtectedField) and declaration.relationship_table:
+                rel_table = declaration.relationship_table
+                try:
+                    rel_resolved = _resolve_declared_table(schema.tables if schema is not None else (), rel_table)
+                except RelationshipContractError:
+                    rel_resolved = None
+                if rel_resolved is None:
+                    problems.append(
+                        f"protected field {declaration.field!r} relationship names unknown table {rel_table!r}"
+                    )
+                else:
+                    if rel_resolved.column(declaration.resource_fk or "") is None:
+                        problems.append(f"{rel_table!r} has no relationship resource_fk {declaration.resource_fk!r}")
+                    if rel_resolved.column(declaration.principal_fk or "") is None:
+                        problems.append(f"{rel_table!r} has no relationship principal_fk {declaration.principal_fk!r}")
         if problems:
             raise RelationshipContractError("; ".join(problems))
 

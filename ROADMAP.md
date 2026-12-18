@@ -129,6 +129,23 @@ them a false positive on every successful request.
       the IPv6 form of a target is understood, the SARIF validator says it is
       structural
 - [x] **CI**: every mandatory stage fails when its suite is skipped
+- [x] **Background scan worker**: queued control-plane scans run end-to-end
+      with a real lifecycle (`queued/running/completed/failed/cancelled`),
+      crash recovery, cancellation of queued scans and `/metrics`
+- [x] **Control-plane auth lifecycle**: token expiry, admin rotation and
+      revocation, optional HS256 JWT authentication and per-user scan rate
+      limiting
+- [x] **L5 race methods**: PUT/PATCH/DELETE supported for single-use
+      operations (idempotent updates are not flagged)
+- [x] **L4 relationship authority**: protected fields can declare a grant
+      table whose live rows authorize the matching actor
+- [x] **L6 global bounds**: contract-declared global bounds count rows across
+      every principal
+- [x] **L7 logs & metrics providers**: PostgreSQL application-event providers
+      for `log_*` and `metric_*` operations (provider-level support)
+- [x] **Quality tooling**: reports archived under `docs/reports/`, coverage
+      and xdist in the dev extra, mypy gate on the core identity/token modules,
+      `CHANGELOG.md`
 
 ## Next (v0.4 - the second user)
 
@@ -141,8 +158,9 @@ them a false positive on every successful request.
       parties can add cases
 ## Later (v0.3 - the rest of the laws)
 
-- [ ] **L7 logs & metrics** - path confidentiality for logs and metrics
-      (cache and queue are already supported in v1; logs/metrics/background
+- [x] **L7 logs & metrics providers** - path confidentiality for logs and
+      metrics through application-owned events (cache and queue remain
+      supported; a dedicated logs/metrics fixture application and background
       jobs remain deferred, see `MIZAN_V1_SCOPE.md`)
 - [ ] **L6** - full cardinality coverage (single-use tokens, bounded counters)
 - [ ] **Process mining** - derive the state machine from event logs and report

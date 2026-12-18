@@ -11,7 +11,7 @@ Impact: possible resource contention under parallel load; ownership and
 destructive-drop safeguards were not changed. Reproduce with concurrent
 benchmark + full suite; do not mask with retries. PR #15 also documented 6
 transient failures in a PostgreSQL-heavy batch under load that passed on a
-clean rerun (see `PR15_REDIS_SAFETY_REPORT.md` §11).
+clean rerun (see `docs/reports/PR15_REDIS_SAFETY_REPORT.md` §11).
 
 ## P2 — L5 race heuristic scope
 
@@ -40,12 +40,21 @@ deletion command is used, and missing ownership metadata fails closed (403).
 
 ## P2 — L7 additional categories
 
-Logs, metrics and background-job providers are deferred from v1.
+`PostgresLogsProvider` and `PostgresMetricsProvider` observe application-owned
+`log_write`/`log_read` and `metric_write`/`metric_read` events in the same
+`l7_events` table as cache/queue. They are provider-level support: there is no
+dedicated logs/metrics fixture application yet. Background-job providers remain
+deferred.
 
 ## P2 — L4 relationship-based authority
 
-Grant tables and tenant membership relationships are deferred; v1 covers
-declared scalar protected fields only.
+Protected fields can declare a relationship grant table
+(`authority.fields[].relationship = {table, resource_fk, principal_fk}`). The
+table and columns are validated against the database schema, and live rows are
+checked at probe time: a row matching the target resource and the actor
+authorizes the write (`ALLOWED_BY_GRANT`); any other actor is still a finding.
+Tenant membership is supported through the same declaration when the
+membership table follows this shape.
 
 ## P2 — Distributed parallel scanning
 
@@ -81,3 +90,8 @@ the debt file keeps an accurate history:
 - `ProofBundle.verify` rewrites URLs to an explicit target; SARIF export skips
   malformed bundles without crashing; explicit validation workspaces and
   parallel pool directories are no longer leaked.
+- Control plane authentication: seeded tokens can expire, admins can rotate or
+  revoke tokens, HS256 signed JWTs are optional, and scan submissions are rate
+  limited per user.
+- L1 eligible counts and the probe share one principal guard; L4 relationship
+  grants and L7 logs/metrics providers are implemented as described above.

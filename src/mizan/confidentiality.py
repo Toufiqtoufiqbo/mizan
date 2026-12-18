@@ -28,7 +28,7 @@ class PathCategory(StrEnum):
     METRICS = "metrics"
 
 
-IMPLEMENTED_CATEGORIES = frozenset({PathCategory.CACHE, PathCategory.QUEUE})
+IMPLEMENTED_CATEGORIES = frozenset({PathCategory.CACHE, PathCategory.QUEUE, PathCategory.LOGS, PathCategory.METRICS})
 
 
 class EvidenceState(StrEnum):
@@ -362,6 +362,28 @@ class PostgresQueueProvider(_PostgresProvider):
     category = PathCategory.QUEUE
     name = "postgres-queue-app-v1"
     operations = ("queue_publish", "queue_consume")
+
+
+class PostgresLogsProvider(_PostgresProvider):
+    """Evidence adapter for application-performed log writes and reads.
+
+    The application owns its log pipeline and records ``log_write`` /
+    ``log_read`` events with provenance and digest in ``l7_events``; the
+    provider only observes them. A log backend without such events fails
+    closed.
+    """
+
+    category = PathCategory.LOGS
+    name = "postgres-logs-app-v1"
+    operations = ("log_write", "log_read")
+
+
+class PostgresMetricsProvider(_PostgresProvider):
+    """Evidence adapter for application-performed metric writes and reads."""
+
+    category = PathCategory.METRICS
+    name = "postgres-metrics-app-v1"
+    operations = ("metric_write", "metric_read")
 
 
 class RedisCacheProvider(_RedisProvider):

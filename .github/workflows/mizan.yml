@@ -58,8 +58,11 @@ jobs:
       - name: Formatting
         run: ruff format --check .
 
+      - name: Type check core modules
+        run: mypy
+
       - name: Unit tests
-        run: python -m pytest -q -m "not postgres_integration and not redis_integration"
+        run: python -m pytest -q --cov=mizan --cov-fail-under=60 --cov-report=term-missing -m "not postgres_integration and not redis_integration"
 
       - name: No skipped tests
         # A skipped unit test is a test that did not run. The stage fails

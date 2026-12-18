@@ -565,8 +565,8 @@ class Mizan:
             and any(record.resource is not None and record.resource.key in owned for record in records)
         )
 
-        # L1 - an identity endpoint per testable principal.
-        counts["L1"] = len(self._identity_endpoints()) * len(attackers)
+        # L1 - an identity endpoint per principal with a readable token subject.
+        counts["L1"] = len(self._identity_endpoints()) * len(self._l1_principals())
 
         # L2/L3 - one check per stable (law, action, resource, principal)
         # identity. The set is what makes duplicate traffic observations collapse
@@ -1071,6 +1071,23 @@ class Mizan:
                     )
         return violations
 
+    def _l1_principals(self) -> list[Principal]:
+        """Principals the L1 probe can actually test.
+
+        A principal needs a token whose subject can be read; an opaque token
+        carries no claimed identity to compare against. This is the single
+        guard shared by coverage counting and the probe itself.
+        """
+        eligible: list[Principal] = []
+        for principal in self.target.principals:
+            if not principal.token:
+                continue
+            claims = decode_token(principal.token)
+            if claims is None or claims.subject is None:
+                continue
+            eligible.append(principal)
+        return eligible
+
     def _probe_identity_coherence(self) -> list[Violation]:
         """L1 - does the server act as the identity the token claims?"""
         violations: list[Violation] = []
@@ -1078,10 +1095,8 @@ class Mizan:
         endpoints = self._identity_endpoints()
         if not endpoints:
             return violations
-        for principal in self.target.principals:
-            if not principal.token:
-                continue
-            claims = decode_token(principal.token)
+        for principal in self._l1_principals():
+            claims = decode_token(principal.token or "")
             if claims is None or claims.subject is None:
                 continue
             for method, template, url in endpoints:
@@ -1412,6 +1427,28 @@ class Mizan:
             return list(self.attributor.rows(table))
         except Exception:
             return []
+
+    def _relationship_authorizes(self, declaration: Any, principal_id: str, resource_ids: set[str]) -> bool:
+        """Whether a declared relationship table authorizes the actor for the resource.
+
+        A row ``(resource_fk=<resource>, principal_fk=<actor>)`` in the table
+        named by the protected-field declaration is an explicit, current grant.
+        The relation is evaluated against live rows at check time, so revoking
+        the row revokes the authority.
+        """
+        table = getattr(declaration, "relationship_table", None)
+        resource_fk = getattr(declaration, "resource_fk", None)
+        principal_fk = getattr(declaration, "principal_fk", None)
+        if not table or not resource_fk or not principal_fk:
+            return False
+        for row in self._live_rows(table):
+            actor = row.get(principal_fk)
+            resource = row.get(resource_fk)
+            if actor is None or resource is None:
+                continue
+            if str(actor) == principal_id and str(resource) in resource_ids:
+                return True
+        return False
 
     def _count_rows_for_principal(self, rows: list[dict[str, Any]], invariant: Any, principal_id: str) -> int:
         if invariant.scope == "global":
@@ -1834,7 +1871,22 @@ class Mizan:
                         and str(event.columns.get(declaration.field, "")) == sentinel
                     ]
                     resource_key = confirmed[0].resource_key if confirmed else key
-                    if confirmed:
+                    authorized_by_relationship = False
+                    if confirmed and declaration.relationship_table:
+                        event_candidate = confirmed[0]
+                        resource_ids = {
+                            str(event_candidate.row_id or ""),
+                            str(event_candidate.resource_key or "").rsplit(":", 1)[-1],
+                            key.rsplit(":", 1)[-1],
+                            str(resource.id) if resource is not None and resource.id is not None else "",
+                        }
+                        resource_ids.discard("")
+                        authorized_by_relationship = self._relationship_authorizes(
+                            declaration, principal.id, resource_ids
+                        )
+                    if confirmed and authorized_by_relationship:
+                        outcome = AuthorizationOutcome.ALLOWED_BY_GRANT
+                    elif confirmed:
                         outcome = AuthorizationOutcome.VIOLATION
                     elif events:
                         outcome = AuthorizationOutcome.INCONCLUSIVE
@@ -1852,14 +1904,22 @@ class Mizan:
                             )
                         continue
                     event = confirmed[0]
+                    authority_text = (
+                        f"roles {sorted(declaration.authorized_roles)}"
+                        if declaration.authorized_roles
+                        else (
+                            f"actors listed in `{declaration.relationship_table}` for the resource"
+                            if declaration.relationship_table
+                            else "a different authority"
+                        )
+                    )
                     violations.append(
                         Violation(
                             law="L4",
                             title=f"{principal.id} changed protected field `{declaration.field}`",
                             detail=(
                                 f"`{method} {url}` persisted `{declaration.field}={sentinel!r}` on `{resource_key}` "
-                                f"although the trusted policy authorizes only "
-                                f"{sorted(declaration.authorized_roles) or 'a different authority'}."
+                                f"although the trusted policy authorizes only {authority_text}."
                             ),
                             severity="critical",
                             principal=principal.id,
@@ -1877,6 +1937,15 @@ class Mizan:
                                 "policy_source": declaration.source,
                                 "confidence": declaration.confidence,
                                 "authorized_roles": sorted(declaration.authorized_roles),
+                                "authorization_relationship": (
+                                    {
+                                        "table": declaration.relationship_table,
+                                        "resource_fk": declaration.resource_fk,
+                                        "principal_fk": declaration.principal_fk,
+                                    }
+                                    if declaration.relationship_table
+                                    else None
+                                ),
                                 "state_verification": "attributed database write",
                                 "attribution": event.attribution,
                                 "event": event.to_dict(),

@@ -11,6 +11,13 @@ __pycache__/
 # Ignore pytest cache
 .pytest_cache/
 
+# Ignore coverage and type-check caches
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.mypy_cache/
+
 # Ignore build artifacts
 dist/
 build/

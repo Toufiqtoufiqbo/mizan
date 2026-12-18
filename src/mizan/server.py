@@ -1,10 +1,10 @@
-"""The Mīzān control plane - a small HTTP API around the engine.
+"""The MÄ«zÄn control plane - a small HTTP API around the engine.
 
-Mīzān is a tool, but a tool that other systems call needs an API. This is
+MÄ«zÄn is a tool, but a tool that other systems call needs an API. This is
 that API: it starts scans, lists the findings and hands out proof bundles.
 
-It is also Mīzān's own first user. The API is deliberately ordinary - the kind
-of service a security team would write - so that Mīzān can be pointed at it
+It is also MÄ«zÄn's own first user. The API is deliberately ordinary - the kind
+of service a security team would write - so that MÄ«zÄn can be pointed at it
 with the twin, and any finding it reports is a real defect in this project.
 
     python -m mizan.server --port 8000
@@ -27,21 +27,23 @@ Security decisions worth stating:
 
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
+import hmac
 import json
 import os
 import secrets
-import shutil
 import sqlite3
-import tempfile
 import threading
 import time
+from collections import deque
 from collections.abc import Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 
 try:
     from fastapi import Depends, FastAPI, HTTPException, Request
@@ -49,6 +51,15 @@ try:
     from pydantic import BaseModel, ConfigDict, Field
 except ImportError as exc:  # pragma: no cover - optional dependency
     raise SystemExit("the Mizan server needs FastAPI: pip install 'mizan[server]'") from exc
+
+from mizan.scan_worker import (
+    DEFAULT_SCAN_BUDGET,
+    MAX_EVIDENCE_BYTES,
+    ScanWorker,
+    scan_tokens_from_environment,
+)
+
+_scan_tokens_from_environment = scan_tokens_from_environment
 
 #: The hosts the server may scan. Anything else is refused.
 ALLOWED_TARGET_HOSTS = tuple(
@@ -70,11 +81,80 @@ DEFAULT_DB = os.environ.get("MIZAN_SERVER_DB", "mizan-server.sqlite")
 #: Where the proof bundles live.
 DEFAULT_BUNDLE_ROOT = os.environ.get("MIZAN_BUNDLE_ROOT", "mizan-proofs")
 
+#: Optional HS256 signing secret for externally issued bearer JWTs.
+JWT_SECRET_ENV = "MIZAN_SERVER_JWT_SECRET"
+
+#: Lifetime of server-issued tokens in seconds. Empty or zero means no expiry.
+TOKEN_TTL_ENV = "MIZAN_SERVER_TOKEN_TTL"
+
+#: Default per-user scan creation limit for ``python -m mizan.server``.
+SCAN_RATE_LIMIT_ENV = "MIZAN_SCAN_RATE_LIMIT"
+
+
+def _b64url_decode(segment: str) -> bytes:
+    padding = "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(segment + padding)
+
+
+def verify_hs256_jwt(token: str, secret: str) -> tuple[str, str] | None:
+    """Verify a compact HS256 JWT and return ``(subject, role)``.
+
+    Only HS256 is accepted; ``alg: none`` and every other algorithm are
+    rejected. The comparison is constant-time and ``exp``/``nbf`` are checked
+    when present.
+    """
+    parts = token.split(".")
+    if len(parts) != 3 or not secret:
+        return None
+    header_segment, payload_segment, signature_segment = parts
+    try:
+        header = json.loads(_b64url_decode(header_segment))
+        payload = json.loads(_b64url_decode(payload_segment))
+        signature = _b64url_decode(signature_segment)
+    except (ValueError, binascii.Error, UnicodeDecodeError, RecursionError):
+        return None
+    if not isinstance(header, dict) or header.get("alg") != "HS256":
+        return None
+    if not isinstance(payload, dict):
+        return None
+    signing_input = f"{header_segment}.{payload_segment}".encode("ascii", errors="ignore")
+    expected = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
+    if not hmac.compare_digest(expected, signature):
+        return None
+    now = time.time()
+    expiry = payload.get("exp")
+    if expiry is not None:
+        if not isinstance(expiry, (int, float)) or isinstance(expiry, bool) or expiry <= now:
+            return None
+    not_before = payload.get("nbf")
+    if not_before is not None:
+        if not isinstance(not_before, (int, float)) or isinstance(not_before, bool) or not_before > now:
+            return None
+    subject = payload.get("sub") or payload.get("user_id")
+    if not isinstance(subject, str) or not subject:
+        return None
+    role = payload.get("role") or "user"
+    if not isinstance(role, str) or not role:
+        role = "user"
+    return subject, role
+
+
+def _token_ttl_from_environment() -> float:
+    raw = os.environ.get(TOKEN_TTL_ENV, "").strip()
+    if not raw:
+        return 0.0
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{TOKEN_TTL_ENV} must be a number of seconds") from None
+    if value < 0:
+        raise ValueError(f"{TOKEN_TTL_ENV} must not be negative")
+    return value
+
+
 #: The maximum size of a request body the server accepts.
 MAX_BODY_BYTES = 64 * 1024
 
-#: The maximum serialized size of a finding's evidence object.
-MAX_EVIDENCE_BYTES = 10_000
 
 #: The default port for the allowed schemes, used when the target omits one.
 DEFAULT_TARGET_PORTS = {"http": 80, "https": 443}
@@ -208,10 +288,21 @@ class Store:
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
                     token_hash TEXT UNIQUE NOT NULL,
-                    role TEXT NOT NULL DEFAULT 'user'
+                    role TEXT NOT NULL DEFAULT 'user',
+                    created_at REAL,
+                    expires_at REAL,
+                    revoked INTEGER NOT NULL DEFAULT 0
                 )
                 """
             )
+            user_columns = {row["name"] for row in connection.execute("PRAGMA table_info(users)")}
+            for column, definition in (
+                ("created_at", "REAL"),
+                ("expires_at", "REAL"),
+                ("revoked", "INTEGER NOT NULL DEFAULT 0"),
+            ):
+                if column not in user_columns:
+                    connection.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS scans (
@@ -254,27 +345,68 @@ class Store:
                 """
             )
 
-    def ensure_user(self, user_id: str, token: str, role: str = "user") -> None:
+    def ensure_user(
+        self,
+        user_id: str,
+        token: str,
+        role: str = "user",
+        *,
+        ttl_seconds: float = 0.0,
+    ) -> None:
         """Add a user, or rotate the token and role of an existing one.
 
         Only the hash of the token is stored. Updating on conflict means that
         changing ``MIZAN_SERVER_USERS`` really rotates the configured secret
-        instead of silently keeping the old one in the database.
+        instead of silently keeping the old one in the database. A positive
+        ``ttl_seconds`` sets an expiry; zero means the token does not expire.
         """
+        now = time.time()
+        expires_at = now + ttl_seconds if ttl_seconds and ttl_seconds > 0 else None
         with self.transaction() as connection:
             connection.execute(
-                "INSERT INTO users (id, token_hash, role) VALUES (?, ?, ?)"
-                " ON CONFLICT(id) DO UPDATE SET token_hash = excluded.token_hash, role = excluded.role",
-                (user_id, hash_token(token), role),
+                "INSERT INTO users (id, token_hash, role, created_at, expires_at, revoked)"
+                " VALUES (?, ?, ?, ?, ?, 0)"
+                " ON CONFLICT(id) DO UPDATE SET token_hash = excluded.token_hash, role = excluded.role,"
+                " created_at = excluded.created_at, expires_at = excluded.expires_at, revoked = 0",
+                (user_id, hash_token(token), role, now, expires_at),
             )
 
     def user_for_token(self, token: str) -> tuple[str, str] | None:
         connection = self.connect()
         try:
-            row = connection.execute("SELECT id, role FROM users WHERE token_hash = ?", (hash_token(token),)).fetchone()
+            row = connection.execute(
+                "SELECT id, role, expires_at, revoked FROM users WHERE token_hash = ?", (hash_token(token),)
+            ).fetchone()
         finally:
             connection.close()
-        return (row["id"], row["role"]) if row else None
+        if not row:
+            return None
+        if int(row["revoked"] or 0):
+            return None
+        expires_at = row["expires_at"]
+        if expires_at is not None and float(expires_at) <= time.time():
+            return None
+        return (row["id"], row["role"])
+
+    def rotate_token(self, user_id: str, *, ttl_seconds: float = 0.0) -> str | None:
+        """Issue a fresh random token for an existing user. Returns it once."""
+        token = secrets.token_urlsafe(32)
+        now = time.time()
+        expires_at = now + ttl_seconds if ttl_seconds and ttl_seconds > 0 else None
+        with self.transaction() as connection:
+            cursor = connection.execute(
+                "UPDATE users SET token_hash = ?, created_at = ?, expires_at = ?, revoked = 0 WHERE id = ?",
+                (hash_token(token), now, expires_at, user_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return token
+
+    def revoke_user(self, user_id: str) -> bool:
+        """Revoke every token currently issued to a user."""
+        with self.transaction() as connection:
+            cursor = connection.execute("UPDATE users SET revoked = 1 WHERE id = ?", (user_id,))
+            return cursor.rowcount > 0
 
     def recover_interrupted_scans(self) -> int:
         """Fail scans that a previous worker process left ``running``.
@@ -394,294 +526,6 @@ def validate_target(target: str) -> str:
     return target
 
 
-# --------------------------------------------------------------------------- #
-# Background scan worker
-# --------------------------------------------------------------------------- #
-
-#: JSON object mapping principal names to the target application's tokens.
-#: Like the CLI's MIZAN_TOKENS, the tokens are read from the environment and
-#: are never stored in the control-plane database or returned by the API.
-SCAN_TOKENS_ENV = "MIZAN_SCAN_TOKENS"
-
-#: How many HTTP requests one scan may send.
-DEFAULT_SCAN_BUDGET = 200
-
-#: The stored error message is capped so a failure cannot bloat the row.
-MAX_SCAN_ERROR_CHARS = 500
-
-
-class ScanError(RuntimeError):
-    """A scan could not run; the message is stored on the scan row."""
-
-
-def _scan_tokens_from_environment() -> dict[str, str]:
-    """Read target scan identities from ``MIZAN_SCAN_TOKENS``.
-
-    Fail closed: a set-but-unreadable variable is an error, never an empty
-    map that would silently make every scan fail later. Error messages name
-    the variable only, never a token value.
-    """
-    raw = os.environ.get(SCAN_TOKENS_ENV, "")
-    if not raw.strip():
-        return {}
-    try:
-        loaded = json.loads(raw)
-    except ValueError:
-        raise ValueError(f"{SCAN_TOKENS_ENV} must be a JSON object mapping principals to target tokens") from None
-    if not isinstance(loaded, dict):
-        raise ValueError(f"{SCAN_TOKENS_ENV} must be a JSON object mapping principals to target tokens")
-    return {
-        str(name).strip(): str(token)
-        for name, token in loaded.items()
-        if str(name).strip() and isinstance(token, str) and token
-    }
-
-
-def _scan_endpoints(target: str, spec: str | None) -> tuple[str, str]:
-    """The API base URL and the OpenAPI document URL for a scan request.
-
-    ``target`` may be the API base URL (``http://host:port``) or the document
-    itself (``http://host:port/openapi.json``). An explicit ``spec`` always
-    wins as the document URL; the base URL is still derived from ``target``.
-    """
-    parts = urlsplit(target)
-    if parts.path.lower().endswith((".json", ".yaml", ".yml")):
-        base_path = parts.path.rsplit("/", 1)[0]
-        base_url = urlunsplit((parts.scheme, parts.netloc, base_path, "", "")).rstrip("/")
-        return base_url, spec or target
-    base_url = target.rstrip("/")
-    return base_url, spec or base_url + "/openapi.json"
-
-
-def _fetch_spec(spec_url: str) -> dict[str, Any]:
-    import requests
-
-    try:
-        # Redirects are not followed: the URL passed target validation, and a
-        # 302 could point the server at a host the operator did not allow.
-        response = requests.get(spec_url, timeout=15, allow_redirects=False)
-    except requests.RequestException as exc:
-        raise ScanError(f"the specification could not be fetched: {type(exc).__name__}") from None
-    if 300 <= response.status_code < 400:
-        raise ScanError("the specification URL redirected; redirects are not followed")
-    if response.status_code != 200:
-        raise ScanError(f"the specification returned HTTP {response.status_code}")
-    try:
-        document = response.json()
-    except ValueError:
-        raise ScanError("the specification is not valid JSON") from None
-    if not isinstance(document, dict) or not ("openapi" in document or "swagger" in document):
-        raise ScanError("the response is not an OpenAPI document")
-    return document
-
-
-def run_scan_job(
-    scan: dict[str, Any],
-    *,
-    bundle_root: Path,
-    tokens: dict[str, str],
-    budget: int,
-) -> list[dict[str, Any]]:
-    """Execute one queued scan and return its findings for the store.
-
-    The scan learns normal traffic from the target's OpenAPI document through
-    the recording proxy, learns the laws from that traffic, attacks them and
-    writes a proof-bundle directory plus a replay manifest under
-    ``bundle_root/<scan_id>/``.
-    """
-    from mizan.core import Principal
-    from mizan.engine import Mizan, Target
-    from mizan.identity import decode_token
-    from mizan.learning import learn_from_spec
-    from mizan.proxy import RecordingProxy
-
-    scan_id = str(scan["id"])
-    target = str(scan["target"])
-    try:
-        validate_target(target)
-        base_url, spec_url = _scan_endpoints(target, scan.get("spec"))
-        validate_target(spec_url)
-    except HTTPException as exc:
-        raise ScanError(f"the stored target is not allowed: {exc.detail}") from None
-    if not tokens:
-        raise ScanError(
-            f"no scan identities are configured; set {SCAN_TOKENS_ENV} to a JSON object mapping principals to tokens"
-        )
-
-    document = _fetch_spec(spec_url)
-    workspace = Path(tempfile.mkdtemp(prefix=f"mizan-scan-{scan_id}-"))
-    traffic_path = workspace / "traffic.jsonl"
-    identity_map = {token: name for name, token in tokens.items()}
-    proxy = RecordingProxy(base_url, traffic_path, identity_map=identity_map)
-    try:
-        proxy.start()
-        learn_from_spec(document, proxy.base_url, identities=dict(tokens), exclude_paths=("/login",))
-        principals: list[Any] = []
-        for name, token in tokens.items():
-            claims = decode_token(token)
-            roles = tuple(claims.roles) if claims is not None and claims.roles else ("user",)
-            principals.append(Principal(id=name, roles=roles, token=token))
-        engine = Mizan(
-            Target(base_url=proxy.base_url, principals=principals),
-            traffic_path=traffic_path,
-            spec_document=document,
-            request_budget=budget,
-        )
-        engine.learn()
-        if str(scan.get("mode") or "probes") == "guided":
-            from mizan.search import GuidedSearch
-
-            violations = GuidedSearch(engine, budget=budget).run().violations
-        else:
-            violations = engine.attack()
-    finally:
-        proxy.stop()
-        shutil.rmtree(workspace, ignore_errors=True)
-
-    directory = Path(bundle_root) / scan_id
-    directory.mkdir(parents=True, exist_ok=True)
-    bundle_dirs = engine.write_bundles(violations, directory)
-    manifest = {
-        "scan_id": scan_id,
-        "status": "completed",
-        "target": target,
-        "mode": str(scan.get("mode") or "probes"),
-        "findings": [violation.to_dict() for violation in violations],
-        "bundles": [str(Path(path).relative_to(directory)) for path in bundle_dirs],
-    }
-    (directory / "replay.json").write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False, default=str), encoding="utf-8"
-    )
-
-    records: list[dict[str, Any]] = []
-    severities = {"critical", "high", "medium", "low", "info"}
-    for violation in violations:
-        evidence = json.dumps(violation.evidence, ensure_ascii=False, default=str)
-        if len(evidence.encode("utf-8")) > MAX_EVIDENCE_BYTES:
-            evidence = json.dumps({"truncated": True, "law": violation.law})
-        records.append(
-            {
-                "law": (violation.law or "L0")[:20],
-                "title": (violation.title or violation.law or "finding")[:200],
-                "severity": violation.severity if violation.severity in severities else "high",
-                "resource": violation.resource[:200] if violation.resource else None,
-                "evidence": evidence,
-            }
-        )
-    return records
-
-
-class ScanWorker:
-    """Consume queued scans from the store until stopped.
-
-    The worker runs in a daemon thread next to the web server. SQLite's
-    ``BEGIN IMMEDIATE`` transaction claims each scan exactly once, so running
-    more than one worker process is safe.
-    """
-
-    def __init__(
-        self,
-        store: Store,
-        bundle_root: str | Path,
-        tokens: dict[str, str],
-        *,
-        budget: int = DEFAULT_SCAN_BUDGET,
-        poll_interval: float = 0.25,
-    ) -> None:
-        self.store = store
-        self.bundle_root = Path(bundle_root)
-        self.tokens = dict(tokens)
-        self.budget = max(1, int(budget))
-        self.poll_interval = max(0.01, float(poll_interval))
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> None:
-        if self._thread is not None and self._thread.is_alive():
-            return
-        self.store.recover_interrupted_scans()
-        self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="mizan-scan-worker", daemon=True)
-        self._thread.start()
-
-    def stop(self, timeout: float = 10.0) -> None:
-        self._stop.set()
-        thread = self._thread
-        self._thread = None
-        if thread is not None:
-            thread.join(timeout=timeout)
-
-    def _loop(self) -> None:
-        while not self._stop.is_set():
-            try:
-                worked = self.run_once()
-            except Exception:
-                # A store failure must not kill the worker loop; the scan row
-                # stays honest (queued/running) and is retried or recovered.
-                worked = False
-            if not worked:
-                self._stop.wait(self.poll_interval)
-
-    def claim_next(self) -> dict[str, Any] | None:
-        """Atomically move the oldest queued scan to ``running``."""
-        with self.store.transaction() as connection:
-            row = connection.execute(
-                "SELECT * FROM scans WHERE status = 'queued' ORDER BY created_at, id LIMIT 1"
-            ).fetchone()
-            if row is None:
-                return None
-            connection.execute(
-                "UPDATE scans SET status = 'running', started_at = ?, finished_at = NULL, error = NULL"
-                " WHERE id = ? AND status = 'queued'",
-                (time.time(), row["id"]),
-            )
-            scan = dict(row)
-            scan["status"] = "running"
-            return scan
-
-    def run_once(self) -> bool:
-        """Claim and execute one scan. Returns False when the queue is empty."""
-        scan = self.claim_next()
-        if scan is None:
-            return False
-        scan_id = str(scan["id"])
-        try:
-            records = run_scan_job(scan, bundle_root=self.bundle_root, tokens=self.tokens, budget=self.budget)
-        except Exception as exc:
-            message = f"{type(exc).__name__}: {exc}"[:MAX_SCAN_ERROR_CHARS]
-            with self.store.transaction() as connection:
-                connection.execute(
-                    "UPDATE scans SET status = 'failed', finished_at = ?, error = ?, findings = 0"
-                    " WHERE id = ? AND status = 'running'",
-                    (time.time(), message, scan_id),
-                )
-            return True
-        with self.store.transaction() as connection:
-            row = connection.execute("SELECT owner_id, status FROM scans WHERE id = ?", (scan_id,)).fetchone()
-            if row is None or row["status"] != "running":
-                return True
-            for record in records:
-                connection.execute(
-                    "INSERT INTO findings (id, scan_id, owner_id, law, title, severity, resource, evidence)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        f"finding-{secrets.token_hex(8)}",
-                        scan_id,
-                        row["owner_id"],
-                        record["law"],
-                        record["title"],
-                        record["severity"],
-                        record["resource"],
-                        record["evidence"],
-                    ),
-                )
-            connection.execute(
-                "UPDATE scans SET status = 'completed', findings = ?, finished_at = ?, error = NULL WHERE id = ?",
-                (len(records), time.time(), scan_id),
-            )
-        return True
-
-
 def create_app(
     db_path: str | Path = DEFAULT_DB,
     *,
@@ -693,6 +537,10 @@ def create_app(
     scan_tokens: dict[str, str] | None = None,
     scan_budget: int = DEFAULT_SCAN_BUDGET,
     poll_interval: float = 0.25,
+    token_ttl: float | None = None,
+    rate_limit_per_minute: int = 0,
+    rate_limit_window: float = 60.0,
+    jwt_secret: str | None = None,
 ) -> FastAPI:
     """Build the application.
 
@@ -707,15 +555,42 @@ def create_app(
     It is off by default for embedded/test use; ``mizan.server`` enables it.
     ``scan_tokens`` maps target principals to their bearer tokens (read from
     ``MIZAN_SCAN_TOKENS`` when omitted).
+
+    ``token_ttl`` expires seeded tokens after the given seconds (``None`` reads
+    ``MIZAN_SERVER_TOKEN_TTL``). ``rate_limit_per_minute`` bounds scan
+    submissions per user inside ``rate_limit_window`` seconds; zero disables
+    it. ``jwt_secret`` enables optional HS256 bearer JWTs (``None`` reads
+    ``MIZAN_SERVER_JWT_SECRET``).
     """
     store = Store(Path(db_path))
     store.initialise()
+    ttl = _token_ttl_from_environment() if token_ttl is None else max(0.0, float(token_ttl))
     if seed_users:
         # Two ordinary users and an administrator: a cross-identity read needs
         # two ordinary users, and an administrator must not be attacked.
         injected = users if users is not None else _users_from_environment()
         for user_id, (token, role) in injected.items():
-            store.ensure_user(user_id, token, role)
+            store.ensure_user(user_id, token, role, ttl_seconds=ttl)
+    resolved_jwt_secret = jwt_secret if jwt_secret is not None else (os.environ.get(JWT_SECRET_ENV) or None)
+    rate_lock = threading.Lock()
+    rate_events: dict[str, deque[float]] = {}
+
+    def enforce_scan_rate_limit(owner_id: str) -> None:
+        if rate_limit_per_minute <= 0:
+            return
+        now = time.time()
+        with rate_lock:
+            events = rate_events.setdefault(owner_id, deque())
+            while events and now - events[0] >= rate_limit_window:
+                events.popleft()
+            if len(events) >= rate_limit_per_minute:
+                retry_after = max(1, int(rate_limit_window - (now - events[0])) + 1)
+                raise HTTPException(
+                    status_code=429,
+                    detail="scan rate limit exceeded",
+                    headers={"Retry-After": str(retry_after)},
+                )
+            events.append(now)
 
     bundle_root_path = Path(bundle_root)
     configured_tokens = (
@@ -732,6 +607,7 @@ def create_app(
                 configured_tokens,
                 budget=scan_budget,
                 poll_interval=poll_interval,
+                validator=validate_target,
             )
             application.state.worker = scan_worker
             scan_worker.start()
@@ -775,14 +651,37 @@ def create_app(
         header = request.headers.get("authorization", "")
         if not header.startswith("Bearer "):
             raise HTTPException(status_code=401, detail="missing bearer token")
-        identity = store.user_for_token(header[len("Bearer ") :].strip())
+        token = header[len("Bearer ") :].strip()
+        identity = store.user_for_token(token)
+        if identity is None and resolved_jwt_secret:
+            identity = verify_hs256_jwt(token, resolved_jwt_secret)
         if identity is None:
             raise HTTPException(status_code=401, detail="unknown token")
         return identity
 
+    def require_admin(user: tuple[str, str] = Depends(current_user)) -> tuple[str, str]:
+        if user[1] != "admin":
+            raise HTTPException(status_code=403, detail="admin role required")
+        return user
+
     @app.get("/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.post("/users/{user_id}/rotate")
+    def rotate_user_token(user_id: str, _admin: tuple[str, str] = Depends(require_admin)) -> dict[str, Any]:
+        """Issue a new token for a user; the old token stops working."""
+        token = store.rotate_token(user_id, ttl_seconds=ttl)
+        if token is None:
+            raise HTTPException(status_code=404, detail="user not found")
+        return {"user_id": user_id, "token": token, "expires_in_seconds": ttl or None}
+
+    @app.post("/users/{user_id}/revoke")
+    def revoke_user_token(user_id: str, _admin: tuple[str, str] = Depends(require_admin)) -> dict[str, Any]:
+        """Revoke a user's current token."""
+        if not store.revoke_user(user_id):
+            raise HTTPException(status_code=404, detail="user not found")
+        return {"user_id": user_id, "revoked": True}
 
     @app.get("/metrics")
     def metrics(_user: tuple[str, str] = Depends(current_user)) -> dict[str, Any]:
@@ -816,6 +715,7 @@ def create_app(
         if payload.spec is not None:
             # The spec is fetched server-side too, so it obeys the same rules.
             validate_target(payload.spec)
+        enforce_scan_rate_limit(owner_id)
         scan_id = f"scan-{secrets.token_hex(8)}"
         with store.transaction() as connection:
             connection.execute(
@@ -1000,6 +900,11 @@ def main() -> None:  # pragma: no cover - the entry point
     import uvicorn
 
     worker = os.environ.get("MIZAN_SERVER_WORKER", "1") != "0" and not arguments.no_worker
+    raw_limit = os.environ.get(SCAN_RATE_LIMIT_ENV, "60").strip() or "60"
+    try:
+        rate_limit = int(raw_limit)
+    except ValueError:
+        parser.error(f"{SCAN_RATE_LIMIT_ENV} must be an integer (0 disables scan rate limiting)")
     uvicorn.run(
         create_app(
             arguments.db,
@@ -1007,6 +912,7 @@ def main() -> None:  # pragma: no cover - the entry point
             bundle_root=arguments.bundles,
             worker=worker,
             scan_budget=arguments.scan_budget,
+            rate_limit_per_minute=max(0, rate_limit),
         ),
         host=arguments.host,
         port=arguments.port,

@@ -188,9 +188,10 @@ class TokenResolver:
         token = self.token_for(principal)
         if not token:
             known = ", ".join(sorted(self.tokens)) or "none"
+            variable = (principal or "unknown").upper()
             raise MissingToken(
                 f"no token for principal {principal!r}. "
-                f'Set {TOKENS_ENV}={{"{principal}": "..."}} or {TOKEN_PREFIX}{principal.upper()}. '
+                f'Set {TOKENS_ENV}={{"{principal}": "..."}} or {TOKEN_PREFIX}{variable}. '
                 f"Known principals: {known}"
             )
         return token
