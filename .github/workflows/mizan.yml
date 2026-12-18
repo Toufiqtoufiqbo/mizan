@@ -177,6 +177,15 @@ jobs:
       - name: Generic-engine proof, replay, regression and real parallelism
         run: python -m pytest -q tests/test_postgres_engine_generic_proof.py -m postgres_integration
 
+      - name: PostgreSQL L4/L6 law expansion (evidence-backed contracts)
+        run: |
+          set -o pipefail
+          python -m pytest -q tests/test_pg_l4_l6.py tests/test_pg_relationship_global.py -m postgres_integration -rs --tb=short | tee law.txt
+          if grep -q "skipped" law.txt; then
+            echo "::error::PostgreSQL law expansion tests were skipped"
+            exit 1
+          fi
+
       - name: PostgreSQL engine benchmark
         run: python -m benchmarks.postgres_engine.run
 

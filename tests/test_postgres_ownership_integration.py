@@ -37,7 +37,9 @@ from mizan.taint import TaintAnalyzer  # noqa: E402
 def _server() -> str:
     dsn = os.environ.get("MIZAN_PG_DSN") or os.environ.get("MIZAN_TEST_POSTGRES_DSN")
     if dsn:
-        return dsn if "connect_timeout" in dsn else dsn + ("&connect_timeout=5" if "?" in dsn else "?connect_timeout=5")
+        if "connect_timeout" in dsn:
+            return dsn
+        return dsn + ("&connect_timeout=15" if "?" in dsn else "?connect_timeout=15")
     pgserver = pytest.importorskip("pgserver", reason="a real PostgreSQL is required")
     directory = Path(tempfile.mkdtemp(prefix="mizan-v6-pg-"))
     return pgserver.get_server(pgdata=directory, cleanup_mode="delete").get_uri()

@@ -70,7 +70,7 @@ def _with_timeout(uri: str) -> str:
     if "connect_timeout" in uri:
         return uri
     separator = "&" if "?" in uri else "?"
-    return f"{uri}{separator}connect_timeout=5"
+    return f"{uri}{separator}connect_timeout=15"
 
 
 def _has_pgserver() -> bool:

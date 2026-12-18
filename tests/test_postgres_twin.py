@@ -74,7 +74,7 @@ def _dsn() -> str:
         return (
             value
             if "connect_timeout" in value
-            else value + ("&connect_timeout=5" if "?" in value else "?connect_timeout=5")
+            else value + ("&connect_timeout=15" if "?" in value else "?connect_timeout=15")
         )
     pgserver = pytest.importorskip("pgserver", reason="a real PostgreSQL is required for integration tests")
     return pgserver.get_server(pgdata=Path(tempfile.mkdtemp(prefix="mizan-v62-test-")), cleanup_mode="delete").get_uri()
@@ -884,12 +884,24 @@ def _create_database(dsn: str, name: str) -> None:
 
 
 def _drop_database(dsn: str, name: str) -> None:
+    import psycopg
     from psycopg import sql
 
     admin = _admin(dsn)
+    # Teardown-only cleanup: a backend that was just closed can take a moment
+    # to disappear under load. Production cleanup goes through cleanup_run and
+    # keeps its strict preflight; this helper must not flake the next test.
+    deadline = time.monotonic() + 10.0
     try:
-        with admin.cursor() as cursor:
-            cursor.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(name)))
+        while True:
+            try:
+                with admin.cursor() as cursor:
+                    cursor.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(name)))
+                return
+            except psycopg.errors.ObjectInUse:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.05)
     finally:
         admin.close()
 
@@ -1317,7 +1329,7 @@ def test_session_created_during_preflight_blocks_every_drop(source, monkeypatch)
         if not late:
             name = expected_worker_name(instance.run_id, "w1")
             late.append(
-                psycopg.connect(database_dsn(instance.dsn, name, application_name="late-client"), connect_timeout=5)
+                psycopg.connect(database_dsn(instance.dsn, name, application_name="late-client"), connect_timeout=15)
             )
         return original(*args, **kwargs)
 
@@ -1370,7 +1382,7 @@ def test_session_that_disappears_during_preflight_allows_cleanup(source, monkeyp
     def connect_then_close() -> None:
         try:
             holder.append(
-                psycopg.connect(database_dsn(instance.dsn, w0, application_name="vanishing-client"), connect_timeout=5)
+                psycopg.connect(database_dsn(instance.dsn, w0, application_name="vanishing-client"), connect_timeout=15)
             )
             connected.set()
             if not close_session.wait(timeout=30):
@@ -1383,14 +1395,14 @@ def test_session_that_disappears_during_preflight_allows_cleanup(source, monkeyp
     thread = threading.Thread(target=connect_then_close)
     try:
         thread.start()
-        assert connected.wait(timeout=10)
+        assert connected.wait(timeout=30), "the vanishing session never connected under load"
         cleaned = cleanup_run(DSN_ENV, workspace, instance.run_id)
         assert observed.is_set(), "preflight never checked the vanishing session"
         assert not errors, errors
         assert set(cleaned) == set(names)
         assert not any(_database_exists(dsn, name) for name in names)
     finally:
-        thread.join(timeout=10)
+        thread.join(timeout=30)
         if holder and not holder[0].closed:
             holder[0].close()
         for name in names:
@@ -1644,7 +1656,7 @@ def test_cleanup_refuses_while_an_unrelated_session_is_active(source) -> None:
     twin.start()
     unrelated = psycopg.connect(
         database_dsn(instance.dsn, twin.database.name, application_name="not-a-mizan-session"),
-        connect_timeout=5,
+        connect_timeout=15,
     )
     try:
         with pytest.raises(CleanupError, match="session"):
@@ -1682,7 +1694,7 @@ def test_unrelated_session_spoofing_application_name_is_never_terminated(source)
     identity = app_session_identity(instance.run_id, "w0")
     spoofed = psycopg.connect(
         database_dsn(instance.dsn, twin.database.name, application_name=identity),
-        connect_timeout=5,
+        connect_timeout=15,
     )
     try:
         with spoofed.cursor() as cursor:

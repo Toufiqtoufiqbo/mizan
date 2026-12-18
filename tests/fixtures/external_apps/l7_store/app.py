@@ -1,9 +1,9 @@
-"""Independent L7 fixture application with real cache/queue HTTP operations.
+"""Independent L7 fixture application with real cache/queue/log/metric HTTP operations.
 
 The application owns the artifacts and records its own operations in
 ``l7_events`` with the inbound request id. Mīzān only reads those events as
 evidence; it never writes them. Two variants: ``vulnerable`` lets Bob read
-Alice's artifact/message, ``secure`` does not (while Alice still can).
+Alice's artifact/message/log/metric, ``secure`` does not (while Alice still can).
 """
 
 from __future__ import annotations
@@ -192,6 +192,65 @@ def create_app(variant: str = "secure", *, dsn: str | None = None) -> Flask:
         if not granted:
             return jsonify({"error": "forbidden"}), 403
         return jsonify({"message_id": message_id, "digest": digest, "content": row[3]})
+
+    def produce_payload(operation: str):
+        principal = caller()
+        if principal is None:
+            return jsonify({"error": "unauthorized"}), 401
+        body = request.get_json(silent=True) or {}
+        artifact_id, content = body.get("artifact_id"), body.get("content")
+        if not isinstance(artifact_id, str) or not isinstance(content, str):
+            return jsonify({"error": "invalid"}), 400
+        scope = body.get("scope", "tenant-a")
+        request_id = request.headers.get("X-Mizan-Request-Id", "")
+        digest = hashlib.sha256(content.encode()).hexdigest()
+        with connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """INSERT INTO l7_artifacts (artifact_id, producer, scope, content, created_at)
+                       VALUES (%s,%s,%s,%s,%s) ON CONFLICT (artifact_id) DO UPDATE
+                       SET producer = EXCLUDED.producer, scope = EXCLUDED.scope,
+                           content = EXCLUDED.content""",
+                    (artifact_id, principal, scope, content, time.time()),
+                )
+                record(cursor, request_id, operation, principal, artifact_id, scope, digest, True)
+        return jsonify({"artifact_id": artifact_id, "digest": digest, "content": content}), 201
+
+    def read_payload(operation: str, artifact_id: str):
+        principal = caller()
+        if principal is None:
+            return jsonify({"error": "unauthorized"}), 401
+        request_id = request.headers.get("X-Mizan-Request-Id", "")
+        with connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT producer, scope, content FROM l7_artifacts WHERE artifact_id = %s", (artifact_id,)
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    return jsonify({"error": "not found"}), 404
+                granted = principal == row[0] or variant == "vulnerable"
+                digest = hashlib.sha256(str(row[2]).encode()).hexdigest()
+                record(cursor, request_id, operation, principal, artifact_id, row[1], digest, granted)
+        if not granted:
+            return jsonify({"error": "forbidden"}), 403
+        return jsonify({"artifact_id": artifact_id, "digest": digest, "content": row[2]})
+
+    @app.post("/logs")
+    def write_log():
+        return produce_payload("log_write")
+
+    @app.get("/logs/<artifact_id>")
+    def read_log(artifact_id: str):
+        return read_payload("log_read", artifact_id)
+
+    @app.post("/metrics")
+    def write_metric():
+        return produce_payload("metric_write")
+
+    @app.get("/metrics/<artifact_id>")
+    def read_metric(artifact_id: str):
+        return read_payload("metric_read", artifact_id)
 
     return app
 

@@ -23,7 +23,7 @@ DSN_ENV = "MIZAN_VII_TEST_DSN"
 def _dsn() -> str:
     value = os.environ.get(DSN_ENV) or os.environ.get("MIZAN_TEST_POSTGRES_DSN")
     if value:
-        return value if "connect_timeout" in value else value + "?connect_timeout=5"
+        return value if "connect_timeout" in value else value + "?connect_timeout=15"
     pgserver = pytest.importorskip("pgserver", reason="a real PostgreSQL is required")
     return pgserver.get_server(pgdata=Path(tempfile.mkdtemp(prefix="mizan-vii-pg-")), cleanup_mode="delete").get_uri()
 
