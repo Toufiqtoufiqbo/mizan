@@ -15,6 +15,13 @@
   `provider_from_evidence` can reconstruct both providers for replay; the
   capability matrix no longer reports them partial.
 
+### Refactoring
+- Extracted the engine's pure helpers (object matching, identifier discovery,
+  path normalization, body perturbation, payload digest, deduplication,
+  truncation, schema property resolution) into `mizan.engine_helpers` with
+  direct unit tests; `mizan.engine` re-exports the existing names so internal
+  and external imports are unchanged.
+
 ## 1.0.0 — 2026-12-18
 
 First release delivering the frozen v1 scope (`MIZAN_V1_SCOPE.md`) plus the
