@@ -132,10 +132,19 @@ class TwinPool:
                 twin = Twin(spec, workspace=directory / ".mizan-twin")
                 # The port is handed over to the application now.
                 reservations[index].release()
-                base_url = twin.start()
+                try:
+                    base_url = twin.start()
+                except BaseException:
+                    twin.stop()
+                    raise
                 self.workers.append(
                     Worker(index=index, directory=directory, twin=twin, base_url=base_url, data_paths=data_paths)
                 )
+        except BaseException:
+            # A pool that only partly started must stop the workers it did
+            # start instead of leaving them running.
+            self.stop()
+            raise
         finally:
             for reservation in reservations:
                 reservation.release()
@@ -186,10 +195,10 @@ def run_parallel(
     groups that were executed.
     """
     pool = TwinPool(spec, workers, workspace=workspace, data_paths=data_paths)
-    pool.start()
     findings: list[Any] = []
     executed: list[str] = []
     try:
+        pool.start()
         with ThreadPoolExecutor(max_workers=max(1, len(pool.workers))) as executor:
             futures = []
             for index, worker in enumerate(pool.workers):
@@ -206,7 +215,8 @@ def run_parallel(
     finally:
         pool.stop()
     # The same breach can be reported by two workers - the probe and the data
-    # view see it. Keep one.
+    # view see it with slightly different wording. The law, principal and
+    # resource identify the breach; keep one.
     unique: dict[tuple[Any, ...], Any] = {}
     for finding in findings:
         key = (

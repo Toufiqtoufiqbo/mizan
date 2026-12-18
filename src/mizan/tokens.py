@@ -54,8 +54,13 @@ PLACEHOLDER_SUFFIX = "}"
 
 def placeholder_for(principal: str | None) -> str:
     """The placeholder that stands in for a principal's token."""
-    name = (principal or "unknown").strip().upper().replace("-", "_").replace(".", "_").replace("@", "_")
+    name = _normalize_name(principal or "unknown")
     return f"{PLACEHOLDER_PREFIX}{name}{PLACEHOLDER_SUFFIX}"
+
+
+def _normalize_name(principal: str) -> str:
+    """The environment-variable form of a principal name."""
+    return principal.strip().upper().replace("-", "_").replace(".", "_").replace("@", "_")
 
 
 def principal_from_placeholder(value: str) -> str | None:
@@ -157,10 +162,22 @@ class TokenResolver:
     # -- lookup ------------------------------------------------------------- #
 
     def token_for(self, principal: str | None) -> str | None:
-        """The token of a principal, if there is one."""
+        """The token of a principal, if there is one.
+
+        Placeholders in bundles are normalized environment-variable style
+        (``alice@example.com`` becomes ``alice_example_com``), so when the
+        exact name is not configured the lookup tries the normalized form.
+        The fallback only matches when it is unambiguous: two principals that
+        normalize to the same name fail closed instead of guessing.
+        """
         if not principal:
             return None
-        return self.tokens.get(principal.strip().lower())
+        exact = self.tokens.get(principal.strip().lower())
+        if exact is not None:
+            return exact
+        asked = _normalize_name(principal)
+        matches = [value for name, value in self.tokens.items() if _normalize_name(name) == asked]
+        return matches[0] if len(matches) == 1 else None
 
     def require(self, principal: str | None) -> str:
         """The token of a principal, or a clear error.

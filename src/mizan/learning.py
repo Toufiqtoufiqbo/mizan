@@ -91,10 +91,10 @@ def sample_body(schema: dict[str, Any], document: dict[str, Any], depth: int = 0
         return body
     if kind == "array":
         return []
-    if kind in SAMPLE_VALUES:
-        return SAMPLE_VALUES[kind]
     if "enum" in schema and schema["enum"]:
         return schema["enum"][0]
+    if kind in SAMPLE_VALUES:
+        return SAMPLE_VALUES[kind]
     return "mizan"
 
 
@@ -110,11 +110,24 @@ def operations(document: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]
             if not isinstance(operation, dict):
                 continue
             # Path-level parameters are part of every operation below them in
-            # a valid OpenAPI document. Merge them so the learner can fill
-            # nonstandard path parameters such as {document_key}.
+            # a valid OpenAPI document. Merge both lists (operation-level wins
+            # on a duplicate name/location) so the learner can fill
+            # nonstandard path parameters such as {document_key} even when the
+            # operation declares its own query or header parameters.
             merged = dict(operation)
-            if "parameters" not in merged and isinstance(item.get("parameters"), list):
-                merged["parameters"] = item["parameters"]
+            path_parameters = item.get("parameters")
+            operation_parameters = operation.get("parameters")
+            if isinstance(path_parameters, list) or isinstance(operation_parameters, list):
+                combined: list[Any] = []
+                seen: set[tuple[Any, Any]] = set()
+                for parameter in list(operation_parameters or []) + list(path_parameters or []):
+                    if isinstance(parameter, dict):
+                        identity = (parameter.get("name"), parameter.get("in"))
+                        if identity in seen:
+                            continue
+                        seen.add(identity)
+                    combined.append(parameter)
+                merged["parameters"] = combined
             result.append((method.upper(), path, merged))
     return result
 

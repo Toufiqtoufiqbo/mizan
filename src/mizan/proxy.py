@@ -41,6 +41,25 @@ HOP_BY_HOP = {
     "content-length",
 }
 
+#: The largest request body the proxy buffers in memory.
+MAX_REQUEST_BODY_BYTES = 16 * 1024 * 1024
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Pass redirects back to the client instead of following them.
+
+    A recording proxy must be transparent: if the upstream answers 302, the
+    client is the one that should see the 302 and decide what to do next.
+    """
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+def _opener() -> urllib.request.OpenerDirector:
+    """An opener that ignores environment proxies and never follows redirects."""
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+
 
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -50,10 +69,79 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002 - stdlib signature
         pass
 
+    def _send_error_json(self, status: int, message: str) -> None:
+        payload = json.dumps({"error": message}).encode("utf-8")
+        self.close_connection = True
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def _read_body(self) -> bytes:
+        """Read the request body, including chunked transfer encoding."""
+        encoding = (self.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in encoding:
+            return self._read_chunked()
+        raw_length = self.headers.get("Content-Length")
+        if not raw_length:
+            return b""
+        try:
+            length = int(raw_length)
+        except ValueError:
+            raise ValueError("invalid Content-Length header") from None
+        if length < 0:
+            raise ValueError("invalid Content-Length header")
+        if length > MAX_REQUEST_BODY_BYTES:
+            raise ValueError("request body is too large")
+        body = self.rfile.read(length)
+        if len(body) != length:
+            raise ValueError("incomplete request body")
+        return body
+
+    def _read_chunked(self) -> bytes:
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            line = self.rfile.readline(65537)
+            if not line:
+                raise ValueError("incomplete chunked request body")
+            try:
+                size = int(line.split(b";", 1)[0].strip(), 16)
+            except ValueError:
+                raise ValueError("invalid chunk size") from None
+            if size < 0:
+                raise ValueError("invalid chunk size")
+            if size == 0:
+                # Consume optional trailers up to the terminating blank line.
+                while True:
+                    trailer = self.rfile.readline(65537)
+                    if trailer in (b"\r\n", b"\n", b""):
+                        break
+                break
+            total += size
+            if total > MAX_REQUEST_BODY_BYTES:
+                raise ValueError("request body is too large")
+            chunk = self.rfile.read(size)
+            if len(chunk) != size:
+                raise ValueError("incomplete chunked request body")
+            chunks.append(chunk)
+            self.rfile.read(2)  # CRLF after the chunk data
+        return b"".join(chunks)
+
     def _handle(self) -> None:
         proxy: RecordingProxy = self.server.proxy  # type: ignore[attr-defined]
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length else b""
+        # Only origin-form targets (``/path?query``) are accepted. An
+        # absolute-form target (``GET http://other-host/...``) would let the
+        # proxy be used to reach arbitrary hosts.
+        if not self.path.startswith("/"):
+            self._send_error_json(400, "the proxy only accepts origin-form request targets")
+            return
+        try:
+            body = self._read_body()
+        except ValueError as exc:
+            self._send_error_json(400, str(exc))
+            return
         path = self.path
 
         headers = {key: value for key, value in self.headers.items() if key.lower() not in HOP_BY_HOP}
@@ -64,7 +152,7 @@ class _Handler(BaseHTTPRequestHandler):
         response_headers: list[tuple[str, str]] = []
         payload = b""
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with _opener().open(request, timeout=30) as response:
                 status = response.status
                 response_headers = list(response.headers.items())
                 payload = response.read()

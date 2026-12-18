@@ -634,7 +634,13 @@ def replay_l7(evidence: dict[str, Any], target: str, *, dsn: str = "") -> tuple[
         headers = resolve_headers(step.get("headers") or {}, resolver)
         url = str(step.get("url") or "")
         parsed = urlsplit(url)
-        full_url = target.rstrip("/") + (parsed.path or "/") if parsed.scheme else target.rstrip("/") + url
+        if parsed.scheme:
+            path = parsed.path or "/"
+            if parsed.query:
+                path += "?" + parsed.query
+            full_url = target.rstrip("/") + path
+        else:
+            full_url = target.rstrip("/") + "/" + url.lstrip("/")
         method = str(step.get("method") or "GET").upper()
         kwargs: dict[str, Any] = {"headers": headers, "timeout": 15}
         if step.get("body") is not None:

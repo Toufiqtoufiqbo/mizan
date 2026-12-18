@@ -13,8 +13,9 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
-from mizan.core import SINGLE_USE_HINTS, Violation
+from mizan.core import SINGLE_USE_HINTS, RequestBudgetExhausted, Violation
 
 
 @dataclass
@@ -69,6 +70,9 @@ def run_concurrently(calls: list[Callable[[], Any]], timeout: float = 15.0) -> l
         for future in futures:
             try:
                 results.append(future.result(timeout=timeout))
+            except RequestBudgetExhausted:
+                # A budget stop is not a benign race: let the scan report it.
+                raise
             except Exception as exc:  # pragma: no cover - defensive
                 results.append(exc)
         return results
@@ -77,10 +81,13 @@ def run_concurrently(calls: list[Callable[[], Any]], timeout: float = 15.0) -> l
 def looks_single_use(path: str) -> bool:
     """Whether the operation's semantics are naturally one-shot.
 
-    The hints are matched on word boundaries: `/users/me` is not a single-use
-    operation, even though it contains the letters of `use`.
+    The hints are matched on word boundaries of the URL *path*: `/users/me` is
+    not a single-use operation, even though it contains the letters of `use`,
+    and a host name such as `pay.example.com` or a query parameter does not
+    make an operation single-use either.
     """
-    lowered = path.lower()
+    parsed = urlsplit(path)
+    lowered = (parsed.path or path).lower()
     for hint in SINGLE_USE_HINTS:
         if re.search(rf"(^|[/_.\-]){re.escape(hint)}($|[/_.\-])", lowered):
             return True

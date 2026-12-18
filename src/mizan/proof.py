@@ -99,7 +99,14 @@ class ProofBundle:
     def replay(self) -> dict[str, Any]:
         return json.loads((self.directory / "replay.json").read_text(encoding="utf-8"))
 
-    def verify(self, session: Any, resolver: Any = None) -> dict[str, Any]:
+    def verify(
+        self,
+        session: Any,
+        resolver: Any = None,
+        *,
+        target: str | None = None,
+        timeout: float = 15.0,
+    ) -> dict[str, Any]:
         """Replay the recorded steps against a live target.
 
         `session` is a `requests.Session`-like object. The verifier returns a
@@ -107,7 +114,13 @@ class ProofBundle:
 
         The bundle never contains a secret: it contains a placeholder such as
         `${MIZAN_TOKEN_ALICE}`. The `resolver` turns it back into a token.
+
+        When ``target`` is given, each recorded URL is rewritten to that host
+        (keeping only its path and query). This keeps a replay from sending
+        real tokens to whatever host a bundle happens to name.
         """
+        from urllib.parse import urlsplit
+
         from mizan.tokens import MissingToken, placeholder_for, principal_from_placeholder, resolve_headers
 
         if resolver is None:
@@ -127,11 +140,18 @@ class ProofBundle:
             headers = step.get("headers") or {}
             if resolver is not None:
                 headers = resolve_headers(headers, resolver)
-            request_kwargs: dict[str, Any] = {"headers": headers}
+            request_kwargs: dict[str, Any] = {"headers": headers, "timeout": timeout}
             if step.get("body") is not None:
                 request_kwargs["json"] = step["body"]
+            url = str(step.get("url", ""))
+            if target:
+                parsed = urlsplit(url)
+                path = parsed.path or "/"
+                if parsed.query:
+                    path += "?" + parsed.query
+                url = target.rstrip("/") + path
             try:
-                response = session.request(step["method"], step["url"], **request_kwargs)
+                response = session.request(step["method"], url, **request_kwargs)
             except Exception as exc:  # pragma: no cover - network dependent
                 results.append({"step": step, "error": str(exc)})
                 continue

@@ -19,6 +19,7 @@ The traffic log is JSONL, one line per request::
 
 from __future__ import annotations
 
+import io
 import json
 import threading
 from collections.abc import Callable, Sequence
@@ -85,7 +86,7 @@ class Recorder:
             return start_response(status, headers, exc_info)
 
         response = self.app(environ, start_response_wrapper)
-        payload = _decode(response)
+        chunks, payload = _consume(response)
         resource_type, resource_id, resource_owner = infer_resource(payload, to_template(path), path=path)
         record = TrafficRecord(
             method=method,
@@ -100,7 +101,9 @@ class Recorder:
             resource_owner=resource_owner,
         )
         self._write(record)
-        return response
+        # The application's response was consumed to be recorded; hand the
+        # same bytes back to the WSGI server as a fresh, replayable iterable.
+        return chunks
 
     # -- helpers ------------------------------------------------------------ #
 
@@ -128,27 +131,44 @@ class Recorder:
 
 
 def _read_body(environ: dict[str, Any]) -> Any:
+    """Read the request body and put it back for the wrapped application.
+
+    Reading ``wsgi.input`` consumes it. The application still needs to see the
+    same body, so the raw bytes are restored as a fresh ``BytesIO`` stream.
+    """
     try:
         length = int(environ.get("CONTENT_LENGTH") or 0)
     except ValueError:
         length = 0
-    if not length:
+    if length <= 0:
         return None
-    raw = environ["wsgi.input"].read(length)
+    stream = environ.get("wsgi.input")
+    if stream is None:
+        return None
+    raw = stream.read(length)
+    environ["wsgi.input"] = io.BytesIO(raw)
     try:
         return json.loads(raw)
     except Exception:
         return None
 
 
-def _decode(response: Any) -> Any:
-    body = b"".join(response) if not isinstance(response, (str, bytes)) else response
-    if isinstance(body, bytes):
-        try:
-            return json.loads(body)
-        except Exception:
-            return None
-    return None
+def _consume(response: Any) -> tuple[list[bytes], Any]:
+    """Consume a WSGI response, returning replayable chunks and parsed JSON."""
+    if isinstance(response, (bytes, bytearray)):
+        chunks = [bytes(response)]
+        raw = bytes(response)
+    else:
+        chunks = [bytes(chunk) for chunk in response]
+        raw = b"".join(chunks)
+        close = getattr(response, "close", None)
+        if callable(close):
+            close()
+    try:
+        payload = json.loads(raw) if raw else None
+    except Exception:
+        payload = None
+    return chunks, payload
 
 
 MITM_ADDON = '''"""mitmproxy addon that writes a Mizan traffic log.

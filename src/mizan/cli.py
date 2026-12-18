@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -245,10 +246,15 @@ def twin(
 
     identities: list[Principal] = []
     token_values: list[str] = []
+    proxy_identity_map: dict[str, str] = {}
     for entry in tokens:
         name, _, token = entry.partition("=")
         identities.append(Principal(id=name, roles=("user",), token=token))
         token_values.append(token)
+        if name and token:
+            # Opaque tokens carry no readable identity; the proxy must be told
+            # who owns them or the recorded traffic is anonymous.
+            proxy_identity_map[token] = name
 
     # The identity map resolves opaque tokens: the file names environment
     # variables, the environment holds the tokens, and the proxy records who
@@ -265,6 +271,7 @@ def twin(
             raise SystemExit(2) from None
         identities.extend(mapped_principals)
         token_values.extend(identity_map)
+        proxy_identity_map.update(identity_map)
 
     workspace = Path(workdir) / ".mizan-twin"
     resolved_data = [Path(workdir) / path if not Path(path).is_absolute() else Path(path) for path in data_paths]
@@ -288,7 +295,7 @@ def twin(
         # starts from the same place - including the ones that need an object
         # in a state that only exists before the first request.
         engine_instance.snapshot()
-        proxy = RecordingProxy(engine_instance.base_url, log_path, identity_map=identity_map or None)
+        proxy = RecordingProxy(engine_instance.base_url, log_path, identity_map=proxy_identity_map or None)
         proxy.start()
         try:
             if spec_path:
@@ -346,6 +353,7 @@ def twin(
         engine_instance.stop()
         if not keep:
             shutil.rmtree(workspace, ignore_errors=True)
+            shutil.rmtree(workspace.parent / f"{workspace.name}-pool", ignore_errors=True)
 
 
 def _attack_parallel(
@@ -544,19 +552,33 @@ def replay(bundles: str, target: str, token: str | None) -> None:
     from mizan.core import Step, Violation
     from mizan.regression import attack_succeeds, build_attack
 
+    base = Path(bundles)
+    if not base.is_dir():
+        raise click.ClickException(f"not a directory of proof bundles: {bundles}")
     resolver = TokenResolver.from_env()
-    directories = sorted(path for path in Path(bundles).iterdir() if path.is_dir())
+    directories = sorted(path for path in base.iterdir() if path.is_dir())
     if not directories:
         click.echo("no proof bundles found")
         return
     reproduced = 0
     unreachable = 0
     for directory in directories:
-        payload = json.loads((directory / "replay.json").read_text(encoding="utf-8"))
-        steps = payload.get("steps") or []
+        try:
+            payload = json.loads((directory / "replay.json").read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                raise ValueError("replay.json is not a JSON object")
+            steps = payload.get("steps") or []
+            if not isinstance(steps, list) or not all(isinstance(item, dict) for item in steps):
+                raise ValueError("steps must be a list of objects")
+        except (OSError, ValueError) as exc:
+            click.echo(f"  ! {directory.name}: unreadable bundle ({exc})")
+            unreachable += 1
+            continue
         if not steps:
             continue
-        if payload.get("law") == "L7":
+        law = str(payload.get("law", "L0"))
+        title = str(payload.get("title", ""))
+        if law == "L7":
             from mizan.confidentiality import replay_l7, replay_outcome_is_inconclusive
 
             still_works, reason = replay_l7(payload.get("evidence") or {}, target)
@@ -566,9 +588,9 @@ def replay(bundles: str, target: str, token: str | None) -> None:
                 continue
             if still_works:
                 reproduced += 1
-                click.echo(f"  ✗ {payload['law']} {payload['title']} - STILL REPRODUCIBLE")
+                click.echo(f"  ✗ {law} {title} - STILL REPRODUCIBLE")
             else:
-                click.echo(f"  ✓ {payload['law']} {payload['title']} - fixed")
+                click.echo(f"  ✓ {law} {title} - fixed")
             continue
         principal = payload.get("principal") or "attacker"
         bearer = token or resolver.token_for(principal)
@@ -577,31 +599,42 @@ def replay(bundles: str, target: str, token: str | None) -> None:
                 f'no token for principal {principal!r}. Set MIZAN_TOKENS=\'{{"{principal}": "..."}}\' '
                 f"or MIZAN_TOKEN_{principal.upper()}. The replay cannot be trusted without it."
             )
-        violation = Violation(
-            law=payload["law"],
-            title=payload["title"],
-            detail=payload.get("detail", ""),
-            severity=payload.get("severity", "high"),
-            principal=principal,
-            resource=payload.get("resource"),
-            action=payload.get("action"),
-            evidence=payload.get("evidence") or {},
-            steps=[Step(**item) for item in steps],
-        )
+        try:
+            violation = Violation(
+                law=law,
+                title=title,
+                detail=str(payload.get("detail", "")),
+                severity=str(payload.get("severity", "high")),
+                principal=principal,
+                resource=payload.get("resource"),
+                action=payload.get("action"),
+                evidence=payload.get("evidence") or {},
+                steps=[Step(**item) for item in steps],
+            )
+        except (KeyError, TypeError) as exc:
+            click.echo(f"  ! {directory.name}: malformed bundle ({exc})")
+            unreachable += 1
+            continue
         attack = build_attack(violation)
         if attack is None:
+            click.echo(f"  ! {law} {title} - the bundle has no reproduction steps")
+            unreachable += 1
+            continue
+        if not attack.supported:
+            click.echo(f"  ! {law} {title} - cannot be checked: {attack.unsupported_reason}")
+            unreachable += 1
             continue
         try:
             still_works = attack_succeeds(attack, bearer, target)
         except Exception as exc:
-            click.echo(f"  ! {payload['law']} {payload['title']} - target unreachable: {type(exc).__name__}")
+            click.echo(f"  ! {law} {title} - target unreachable: {type(exc).__name__}")
             unreachable += 1
             continue
         if still_works:
             reproduced += 1
-            click.echo(f"  ✗ {payload['law']} {payload['title']} - STILL REPRODUCIBLE")
+            click.echo(f"  ✗ {law} {title} - STILL REPRODUCIBLE")
         else:
-            click.echo(f"  ✓ {payload['law']} {payload['title']} - fixed")
+            click.echo(f"  ✓ {law} {title} - fixed")
     if unreachable:
         raise SystemExit(2)
     if reproduced:
@@ -622,7 +655,17 @@ def _guided_attack(engine: Mizan, budget: int) -> list[Any]:
 def _split_command(command: str) -> list[str]:
     import shlex
 
-    return shlex.split(command)
+    try:
+        # POSIX shlex treats a backslash as an escape character, which strips
+        # the separators from Windows paths such as C:\venv\Scripts\python.exe.
+        parts = shlex.split(command, posix=(os.name != "nt"))
+    except ValueError as exc:
+        raise click.UsageError(f"invalid --command: {exc}") from None
+    if os.name == "nt":
+        parts = [
+            part[1:-1] if len(part) >= 2 and part[0] == part[-1] and part[0] in {"'", '"'} else part for part in parts
+        ]
+    return parts
 
 
 @main.command()
@@ -776,25 +819,35 @@ def regress(bundle: str, out_path: str) -> None:
     from mizan.core import Violation
     from mizan.regression import render_test
 
-    payload = json_module.loads((Path(bundle) / "replay.json").read_text(encoding="utf-8"))
-    violation = Violation(
-        law=payload["law"],
-        title=payload["title"],
-        detail=payload.get("detail", ""),
-        severity=payload.get("severity", "high"),
-        principal=payload.get("principal"),
-        resource=payload.get("resource"),
-        action=payload.get("action"),
-        evidence=payload.get("evidence") or {},
-        steps=[Step(**step) for step in payload.get("steps", [])],
-    )
+    try:
+        payload = json_module.loads((Path(bundle) / "replay.json").read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("replay.json is not a JSON object")
+        steps = payload.get("steps") or []
+        if not isinstance(steps, list) or not all(isinstance(item, dict) for item in steps):
+            raise ValueError("steps must be a list of objects")
+        violation = Violation(
+            law=str(payload["law"]),
+            title=str(payload["title"]),
+            detail=str(payload.get("detail", "")),
+            severity=str(payload.get("severity", "high")),
+            principal=payload.get("principal"),
+            resource=payload.get("resource"),
+            action=payload.get("action"),
+            evidence=payload.get("evidence") or {},
+            steps=[Step(**step) for step in steps],
+        )
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise click.ClickException(f"cannot read proof bundle {bundle}: {exc}") from None
     directory = Path(out_path)
     directory.mkdir(parents=True, exist_ok=True)
-    target = directory / f"test_mizan_{violation.law.lower()}.py"
+    law_slug = "".join(char for char in violation.law.lower() if char.isascii() and char.isalnum()) or "law"
+    target = directory / f"test_mizan_{law_slug}.py"
     target.write_text(render_test(violation), encoding="utf-8")
     click.echo(f"Regression test written to {target}")
     click.echo("Run it with:")
-    click.echo(f"  MIZAN_TARGET=https://your-target MIZAN_TOKEN_{violation.principal.upper()}=... pytest {target}")
+    principal_name = (violation.principal or "attacker").upper()
+    click.echo(f"  MIZAN_TARGET=https://your-target MIZAN_TOKEN_{principal_name}=... pytest {target}")
 
 
 @main.command()
@@ -810,8 +863,10 @@ def verify(bundle: str, target: str, token: str | None, expect_fixed: bool) -> N
         _verify_fixed(bundle, target, token, resolver)
         return
     session = requests.Session()
-    result = proof.verify(session, resolver=resolver)
+    result = proof.verify(session, resolver=resolver, target=target)
     click.echo(json.dumps(result, indent=2, ensure_ascii=False, default=str))
+    if any("error" in step for step in result.get("steps", [])):
+        raise SystemExit(2)
 
 
 def _verify_fixed(bundle: str, target: str, token: str | None, resolver: TokenResolver) -> None:
@@ -819,34 +874,61 @@ def _verify_fixed(bundle: str, target: str, token: str | None, resolver: TokenRe
     from mizan.core import Step, Violation
     from mizan.regression import attack_succeeds, build_attack
 
-    payload = json.loads((Path(bundle) / "replay.json").read_text(encoding="utf-8"))
-    steps = payload.get("steps") or []
+    try:
+        payload = json.loads((Path(bundle) / "replay.json").read_text(encoding="utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("replay.json is not a JSON object")
+        steps = payload.get("steps") or []
+        if not isinstance(steps, list) or not all(isinstance(item, dict) for item in steps):
+            raise ValueError("steps must be a list of objects")
+    except (OSError, ValueError) as exc:
+        raise click.ClickException(f"cannot read proof bundle {bundle}: {exc}") from None
     if not steps:
         click.echo("the bundle has no reproduction steps")
         raise SystemExit(2)
+    law = str(payload.get("law", "L0"))
+    title = str(payload.get("title", ""))
     principal = payload.get("principal") or "attacker"
     token = token or resolver.token_for(principal) or ""
-    violation = Violation(
-        law=payload["law"],
-        title=payload["title"],
-        detail=payload.get("detail", ""),
-        severity=payload.get("severity", "high"),
-        principal=principal,
-        resource=payload.get("resource"),
-        action=payload.get("action"),
-        evidence=payload.get("evidence") or {},
-        steps=[Step(**item) for item in steps],
-    )
+    try:
+        violation = Violation(
+            law=law,
+            title=title,
+            detail=str(payload.get("detail", "")),
+            severity=str(payload.get("severity", "high")),
+            principal=principal,
+            resource=payload.get("resource"),
+            action=payload.get("action"),
+            evidence=payload.get("evidence") or {},
+            steps=[Step(**item) for item in steps],
+        )
+    except (KeyError, TypeError) as exc:
+        raise click.ClickException(f"malformed proof bundle {bundle}: {exc}") from None
     attack = build_attack(violation)
     if attack is None:
         raise SystemExit(2)
+    if not attack.supported:
+        click.echo(f"cannot verify this bundle: {attack.unsupported_reason}")
+        raise SystemExit(2)
+    if attack.law == "L7":
+        from mizan.confidentiality import replay_l7, replay_outcome_is_inconclusive
+
+        still_works, state = replay_l7(attack.evidence, target)
+        if replay_outcome_is_inconclusive(state):
+            click.echo(f"cannot verify this bundle: L7 replay inconclusive ({state})")
+            raise SystemExit(2)
+        if still_works:
+            click.echo(f"STILL VULNERABLE - {law} {title}")
+            raise SystemExit(1)
+        click.echo(f"fix confirmed - {law} {title} is no longer reproducible")
+        return
     if not token:
         click.echo(f"no token given: set --token or MIZAN_TOKEN_{principal.upper()}")
         raise SystemExit(2)
     if attack_succeeds(attack, token, target):
-        click.echo(f"STILL VULNERABLE - {payload['law']} {payload['title']}")
+        click.echo(f"STILL VULNERABLE - {law} {title}")
         raise SystemExit(1)
-    click.echo(f"fix confirmed - {payload['law']} {payload['title']} is no longer reproducible")
+    click.echo(f"fix confirmed - {law} {title} is no longer reproducible")
 
 
 # --------------------------------------------------------------------------- #
@@ -909,10 +991,14 @@ def _principals_from_traffic(traffic_path: str) -> list[Principal]:
     from mizan.traffic import TrafficLog
 
     log = TrafficLog.load(traffic_path)
+    resolver = TokenResolver.from_env()
     principals: dict[str, Principal] = {}
     for record in log:
         if record.principal and record.principal not in principals:
-            principals[record.principal] = Principal(id=record.principal)
+            # Tokens come from the environment, like replay: a principal
+            # without one cannot be authenticated and its probes would be
+            # skipped instead of run.
+            principals[record.principal] = Principal(id=record.principal, token=resolver.token_for(record.principal))
     return list(principals.values())
 
 

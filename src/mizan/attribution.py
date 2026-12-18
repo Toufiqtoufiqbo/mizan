@@ -209,7 +209,7 @@ class SqliteAttributor:
                         type=str(row["type"] or ""),
                         primary_key=int(row["pk"] or 0),
                         not_null=bool(row["notnull"]),
-                        unique=bool(row["pk"]),
+                        unique=False,
                     )
                     for row in connection.execute(f"PRAGMA table_info({quoted})")
                 )
@@ -227,17 +227,26 @@ class SqliteAttributor:
                     for row in fk_rows
                 )
                 # A single-column UNIQUE index is also a usable row identity.
-                unique_columns = {
-                    str(row["name"])
-                    for index in connection.execute(f"PRAGMA index_list({quoted})")
-                    if index["unique"]
-                    for row in connection.execute(f"PRAGMA index_info({quote_identifier(index['name'])})")
-                }
-                if unique_columns:
-                    columns = tuple(
-                        Column(c.name, c.type, c.primary_key, c.not_null, c.unique or c.name in unique_columns)
-                        for c in columns
+                # Composite, partial and expression indexes are not.
+                unique_columns: set[str] = set()
+                for index in connection.execute(f"PRAGMA index_list({quoted})"):
+                    if not index["unique"] or index["partial"]:
+                        continue
+                    indexed = list(connection.execute(f"PRAGMA index_info({quote_identifier(index['name'])})"))
+                    if len(indexed) == 1 and indexed[0]["name"] is not None:
+                        unique_columns.add(str(indexed[0]["name"]))
+                primary_columns = [column for column in columns if column.primary_key]
+                single_primary = primary_columns[0].name if len(primary_columns) == 1 else None
+                columns = tuple(
+                    Column(
+                        c.name,
+                        c.type,
+                        c.primary_key,
+                        c.not_null,
+                        c.unique or c.name in unique_columns or c.name == single_primary,
                     )
+                    for c in columns
+                )
                 tables[name] = TableSchema(name=name, columns=columns, foreign_keys=foreign_keys)
             return DatabaseSchema(tables=tables)
         finally:

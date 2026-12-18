@@ -33,6 +33,8 @@ import os
 import secrets
 import sqlite3
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -67,6 +69,12 @@ DEFAULT_BUNDLE_ROOT = os.environ.get("MIZAN_BUNDLE_ROOT", "mizan-proofs")
 
 #: The maximum size of a request body the server accepts.
 MAX_BODY_BYTES = 64 * 1024
+
+#: The maximum serialized size of a finding's evidence object.
+MAX_EVIDENCE_BYTES = 10_000
+
+#: The default port for the allowed schemes, used when the target omits one.
+DEFAULT_TARGET_PORTS = {"http": 80, "https": 443}
 
 
 def hash_token(token: str) -> str:
@@ -115,6 +123,29 @@ class Store:
         connection.row_factory = sqlite3.Row
         return connection
 
+    @contextmanager
+    def transaction(self) -> Iterator[sqlite3.Connection]:
+        """An explicit write transaction.
+
+        ``connect()`` uses autocommit, so ``with connection:`` would not open
+        a transaction at all. Multi-statement writes use this helper instead,
+        and take the write lock up front (``BEGIN IMMEDIATE``) so concurrent
+        writers queue cleanly instead of failing midway.
+        """
+        connection = self.connect()
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                yield connection
+            except BaseException:
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
+                raise
+            else:
+                connection.execute("COMMIT")
+        finally:
+            connection.close()
+
     def migrate(self) -> list[str]:
         """Bring an older database up to the current schema.
 
@@ -137,7 +168,7 @@ class Store:
                 # Nothing to migrate: a fresh database.
                 return notes
             rows = connection.execute("SELECT id, token, role FROM users").fetchall()
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE")
             try:
                 connection.execute(
                     """
@@ -157,7 +188,8 @@ class Store:
                 connection.execute("ALTER TABLE users_migrated RENAME TO users")
                 connection.execute("COMMIT")
             except Exception as exc:
-                connection.execute("ROLLBACK")
+                if connection.in_transaction:
+                    connection.execute("ROLLBACK")
                 raise RuntimeError(f"the user table could not be migrated safely: {exc}") from exc
             notes.append(f"migrated {len(rows)} user(s) from a plaintext token column")
         finally:
@@ -165,9 +197,9 @@ class Store:
         return notes
 
     def initialise(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         self.migrate()
-        connection = self.connect()
-        with connection:
+        with self.transaction() as connection:
             connection.execute(
                 """
                 CREATE TABLE IF NOT EXISTS users (
@@ -205,17 +237,20 @@ class Store:
                 )
                 """
             )
-        connection.close()
 
     def ensure_user(self, user_id: str, token: str, role: str = "user") -> None:
-        """Add a user, keeping only the hash of the token."""
-        connection = self.connect()
-        with connection:
+        """Add a user, or rotate the token and role of an existing one.
+
+        Only the hash of the token is stored. Updating on conflict means that
+        changing ``MIZAN_SERVER_USERS`` really rotates the configured secret
+        instead of silently keeping the old one in the database.
+        """
+        with self.transaction() as connection:
             connection.execute(
-                "INSERT OR IGNORE INTO users (id, token_hash, role) VALUES (?, ?, ?)",
+                "INSERT INTO users (id, token_hash, role) VALUES (?, ?, ?)"
+                " ON CONFLICT(id) DO UPDATE SET token_hash = excluded.token_hash, role = excluded.role",
                 (user_id, hash_token(token), role),
             )
-        connection.close()
 
     def user_for_token(self, token: str) -> tuple[str, str] | None:
         connection = self.connect()
@@ -316,8 +351,10 @@ def validate_target(target: str) -> str:
         # urlsplit rejects a non-numeric or out-of-range port by raising; a bad
         # target is a client error (400), not an unhandled server error (500).
         raise HTTPException(status_code=400, detail="target port is not allowed") from None
-    if ALLOWED_TARGET_PORTS and (port or 0) not in ALLOWED_TARGET_PORTS:
-        raise HTTPException(status_code=400, detail=f"target port is not allowed: {port}")
+    if ALLOWED_TARGET_PORTS:
+        effective_port = port if port is not None else DEFAULT_TARGET_PORTS.get(parts.scheme.lower())
+        if effective_port not in ALLOWED_TARGET_PORTS:
+            raise HTTPException(status_code=400, detail=f"target port is not allowed: {port}")
     return target
 
 
@@ -351,6 +388,26 @@ def create_app(
     app.state.store = store
     app.state.bundle_root = Path(bundle_root)
 
+    @app.middleware("http")
+    async def limit_request_body(request: Request, call_next: Any) -> Any:
+        """Refuse oversized bodies before they reach the handlers.
+
+        The declared ``Content-Length`` is checked first, then the body that
+        actually arrived: a chunked request can omit the header and still be
+        arbitrarily large.
+        """
+        declared = request.headers.get("content-length")
+        if declared is not None:
+            try:
+                if int(declared) > MAX_BODY_BYTES:
+                    return JSONResponse({"detail": "request body is too large"}, status_code=413)
+            except ValueError:
+                return JSONResponse({"detail": "invalid Content-Length header"}, status_code=400)
+        body = await request.body()
+        if len(body) > MAX_BODY_BYTES:
+            return JSONResponse({"detail": "request body is too large"}, status_code=413)
+        return await call_next(request)
+
     def current_user(request: Request) -> tuple[str, str]:
         header = request.headers.get("authorization", "")
         if not header.startswith("Bearer "):
@@ -368,15 +425,16 @@ def create_app(
     def create_scan(payload: ScanRequest, user: tuple[str, str] = Depends(current_user)) -> dict[str, Any]:
         owner_id, _role = user
         validate_target(payload.target)
-        scan_id = f"scan-{int(time.time() * 1000):x}"
-        connection = store.connect()
-        with connection:
+        if payload.spec is not None:
+            # The spec is fetched server-side too, so it obeys the same rules.
+            validate_target(payload.spec)
+        scan_id = f"scan-{secrets.token_hex(8)}"
+        with store.transaction() as connection:
             connection.execute(
                 "INSERT INTO scans (id, owner_id, target, spec, mode, status, findings, created_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
                 (scan_id, owner_id, payload.target, payload.spec, payload.mode, "queued", time.time()),
             )
-        connection.close()
         return {"id": scan_id, "status": "queued"}
 
     @app.get("/scans")
@@ -434,16 +492,18 @@ def create_app(
         scan_id: str, payload: FindingRequest, user: tuple[str, str] = Depends(current_user)
     ) -> dict[str, str]:
         owner_id, _role = user
-        connection = store.connect()
         try:
-            row = connection.execute("SELECT * FROM scans WHERE id = ?", (scan_id,)).fetchone()
-        finally:
-            connection.close()
-        if row is None or row["owner_id"] != owner_id:
-            raise HTTPException(status_code=404, detail="scan not found")
-        finding_id = f"finding-{int(time.time() * 1000):x}"
-        connection = store.connect()
-        with connection:
+            evidence = json.dumps(payload.evidence, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="finding evidence must be valid JSON") from None
+        if len(evidence.encode("utf-8")) > MAX_EVIDENCE_BYTES:
+            # Truncating JSON would store an unparseable string; reject instead.
+            raise HTTPException(status_code=413, detail="finding evidence is too large")
+        finding_id = f"finding-{secrets.token_hex(8)}"
+        with store.transaction() as connection:
+            row = connection.execute("SELECT owner_id FROM scans WHERE id = ?", (scan_id,)).fetchone()
+            if row is None or row["owner_id"] != owner_id:
+                raise HTTPException(status_code=404, detail="scan not found")
             connection.execute(
                 "INSERT INTO findings (id, scan_id, owner_id, law, title, severity, resource, evidence)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -455,11 +515,10 @@ def create_app(
                     payload.title[:200],
                     payload.severity,
                     payload.resource,
-                    json.dumps(payload.evidence)[:10000],
+                    evidence,
                 ),
             )
             connection.execute("UPDATE scans SET findings = findings + 1 WHERE id = ?", (scan_id,))
-        connection.close()
         return {"id": finding_id}
 
     @app.get("/scans/{scan_id}/bundle")
@@ -482,7 +541,13 @@ def create_app(
         replay = directory / "replay.json"
         if not replay.exists() or not replay.is_file():
             raise HTTPException(status_code=404, detail="no bundle for this scan")
-        return JSONResponse(json.loads(replay.read_text(encoding="utf-8")))
+        try:
+            document = json.loads(replay.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            raise HTTPException(status_code=500, detail="the stored bundle is not valid JSON") from None
+        if not isinstance(document, dict):
+            raise HTTPException(status_code=500, detail="the stored bundle is not a JSON object")
+        return JSONResponse(document)
 
     return app
 

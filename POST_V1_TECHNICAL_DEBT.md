@@ -46,3 +46,34 @@ Global quota analysis and `maxItems` semantics are deferred.
 ## P2 — Distributed parallel scanning
 
 Current parallel mode is replicated worker isolation, not partitioned scanning.
+
+## Resolved in the quality-hardening pass (unreleased)
+
+The following defects were fixed with regression tests; they are listed here so
+the debt file keeps an accurate history:
+
+- Control plane: unique scan/finding IDs, explicit atomic SQLite transactions,
+  request-body and evidence size limits, validation of the `spec` URL, token
+  rotation on restart, default-port handling and safe bundle JSON errors.
+- Recording proxy: origin-form targets only, chunked request bodies, no
+  redirect following, environment proxies ignored and body size limits.
+- WSGI recorder no longer exhausts the wrapped application's request or
+  response streams.
+- Twin: failed starts stop their child process; reused workspaces no longer
+  restore stale snapshots; partially started worker pools are cleaned up.
+- Engine/search: non-object L7 payloads, malformed OpenAPI documents, L4/L3
+  record selection, cardinality scope precedence, visible budget exhaustion in
+  race probes, single-use matching against the URL path only, and depth-limited
+  guided search with correct best-sequence selection.
+- Learning samples `enum` values and merges path-level OpenAPI parameters.
+- Postgres log parser only reads the application name from the log prefix
+  (SQL literals can no longer spoof a principal).
+- Identity decoding tolerates deeply nested JSON; normalized token names fail
+  closed on collisions; nested resources take the nearest collection name;
+  composite/partial unique indexes are not treated as row identities.
+- Regression generation escapes untrusted bundle text, keeps HTTP method/body
+  for L5, keeps query strings, marks unverifiable L3/L7 attacks unsupported,
+  and the CLI no longer reports unsupported or malformed bundles as fixed.
+- `ProofBundle.verify` rewrites URLs to an explicit target; SARIF export skips
+  malformed bundles without crashing; explicit validation workspaces and
+  parallel pool directories are no longer leaked.

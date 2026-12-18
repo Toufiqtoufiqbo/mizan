@@ -163,7 +163,8 @@ def _fingerprint(payload: dict[str, Any]) -> str:
 def _result(payload: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     law = str(payload.get("law", "L0"))
     severity = str(payload.get("severity", "medium"))
-    steps = payload.get("steps") or []
+    raw_steps = payload.get("steps")
+    steps = [step for step in raw_steps if isinstance(step, dict)] if isinstance(raw_steps, list) else []
     endpoint = ""
     method = ""
     if steps:
@@ -221,16 +222,24 @@ def to_sarif(bundles: list[Path], *, warnings: list[str] | None = None) -> Expor
             continue
         try:
             payload = json.loads(replay.read_text(encoding="utf-8"))
-        except ValueError as exc:
-            warnings.append(f"{bundle.name}: replay.json is not valid JSON ({exc}), skipped")
+        except (OSError, ValueError) as exc:
+            warnings.append(f"{bundle.name}: replay.json cannot be read ({exc}), skipped")
+            continue
+        if not isinstance(payload, dict):
+            warnings.append(f"{bundle.name}: replay.json is not a JSON object, skipped")
             continue
         evidence: dict[str, Any] = {}
         evidence_file = bundle / "evidence.json"
         if evidence_file.exists():
             try:
-                evidence = json.loads(evidence_file.read_text(encoding="utf-8"))
-            except ValueError:
+                loaded_evidence = json.loads(evidence_file.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
                 warnings.append(f"{bundle.name}: evidence.json is not valid JSON, ignored")
+            else:
+                if isinstance(loaded_evidence, dict):
+                    evidence = loaded_evidence
+                else:
+                    warnings.append(f"{bundle.name}: evidence.json is not a JSON object, ignored")
         law = str(payload.get("law", "L0"))
         severity = str(payload.get("severity", "medium"))
         rules.setdefault(law, _rule(law, severity))

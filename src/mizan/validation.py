@@ -113,11 +113,11 @@ class SpecSource:
 
     @classmethod
     def from_file(cls, path: str, timeout: float = 15.0) -> SpecSource:
-        return cls(kind="file", path=path)
+        return cls(kind="file", path=path, timeout=timeout)
 
     @classmethod
     def from_url(cls, url: str, timeout: float = 15.0) -> SpecSource:
-        return cls(kind="url", url=url)
+        return cls(kind="url", url=url, timeout=timeout)
 
 
 def _resolve_fixture(part: str, fixture_dir: Path) -> str:
@@ -577,6 +577,7 @@ def scan_application(
             f"{sorted(expected_variants(application_path))}"
         )
     app_dir = application_path
+    created_workspace = workspace is None
     root = Path(workspace) if workspace else Path(tempfile.mkdtemp(prefix=f"mizan-validate-{variant}-"))
     root.mkdir(parents=True, exist_ok=True)
 
@@ -740,7 +741,9 @@ def scan_application(
     finally:
         proxy.stop()
         twin.stop()
-        if not keep_workspace:
+        # A caller-supplied workspace is never deleted: it may hold evidence
+        # the caller wants to keep. Only a directory created here is removed.
+        if created_workspace and not keep_workspace:
             shutil.rmtree(root, ignore_errors=True)
 
     return result

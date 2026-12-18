@@ -84,7 +84,15 @@ class Twin:
         #: after itself must be able to say so.
         self.cleanup_errors: list[str] = []
         self._port: int = spec.port
-        self._snapshot_index = 0
+        # Continue numbering after snapshots left in a reused workspace so a
+        # new run never overwrites or "restores" an older run's snapshot.
+        existing = [
+            int(candidate.name.split("-", 1)[1])
+            for candidate in self.snapshot_dir.glob("snapshot-*")
+            if candidate.name.split("-", 1)[1].isdigit()
+        ]
+        self._snapshot_index = max(existing, default=0)
+        self._latest_snapshot: Path | None = None
         self._log = (self.workspace / "twin.log").open("ab")
 
     # -- lifecycle ---------------------------------------------------------- #
@@ -119,7 +127,12 @@ class Twin:
             stderr=subprocess.STDOUT,
             **(_process_group_kwargs()),
         )
-        self._wait_until_ready()
+        try:
+            self._wait_until_ready()
+        except BaseException:
+            # A twin that failed to start must not leave its child running.
+            self.stop()
+            raise
         return self.base_url
 
     def _wait_until_ready(self) -> None:
@@ -148,34 +161,34 @@ class Twin:
 
     def stop(self) -> None:
         """Stop the application, recording - not swallowing - cleanup failures."""
-        if self.process is None:
-            return
-        if self.process.poll() is None:
-            try:
-                if os.name == "nt":
-                    subprocess.run(
-                        ["taskkill", "/PID", str(self.process.pid), "/T", "/F"],
-                        check=False,
-                        capture_output=True,
-                    )
-                else:
-                    os.killpg(os.getpgid(self.process.pid), signal.SIGTERM)
-            except Exception as exc:
-                self.cleanup_errors.append(f"the graceful stop failed: {exc}")
+        if self.process is not None:
+            if self.process.poll() is None:
                 try:
-                    self.process.terminate()
-                except Exception as exc2:
-                    self.cleanup_errors.append(f"terminating the process failed: {exc2}")
+                    if os.name == "nt":
+                        subprocess.run(
+                            ["taskkill", "/PID", str(self.process.pid), "/T", "/F"],
+                            check=False,
+                            capture_output=True,
+                        )
+                    else:
+                        os.killpg(os.getpgid(self.process.pid), signal.SIGTERM)
+                except Exception as exc:
+                    self.cleanup_errors.append(f"the graceful stop failed: {exc}")
+                    try:
+                        self.process.terminate()
+                    except Exception as exc2:
+                        self.cleanup_errors.append(f"terminating the process failed: {exc2}")
+                try:
+                    self.process.wait(timeout=10)
+                except Exception as exc:
+                    self.cleanup_errors.append(f"the process did not exit within 10s: {exc}")
+                    self.process.kill()
+            self.process = None
+        if not self._log.closed:
             try:
-                self.process.wait(timeout=10)
+                self._log.close()
             except Exception as exc:
-                self.cleanup_errors.append(f"the process did not exit within 10s: {exc}")
-                self.process.kill()
-        self.process = None
-        try:
-            self._log.close()
-        except Exception as exc:
-            self.cleanup_errors.append(f"closing the process log failed: {exc}")
+                self.cleanup_errors.append(f"closing the process log failed: {exc}")
 
     def __enter__(self) -> Twin:
         self.start()
@@ -190,6 +203,8 @@ class Twin:
         """Take a copy of the state."""
         self._snapshot_index += 1
         target = self.snapshot_dir / f"snapshot-{self._snapshot_index:03d}"
+        if target.exists():
+            shutil.rmtree(target, ignore_errors=True)
         target.mkdir(parents=True, exist_ok=True)
         for index, path in enumerate(self.spec.data_paths):
             source = Path(path)
@@ -201,17 +216,30 @@ class Twin:
                 shutil.copytree(source, destination, dirs_exist_ok=True)
             else:
                 shutil.copy2(source, destination)
+        self._latest_snapshot = target
         return target
+
+    def _latest_snapshot_dir(self) -> Path | None:
+        """The snapshot most recently taken, or the newest one on disk."""
+        if self._latest_snapshot is not None:
+            return self._latest_snapshot
+        snapshots: list[tuple[int, Path]] = []
+        for candidate in self.snapshot_dir.glob("snapshot-*"):
+            suffix = candidate.name.split("-", 1)[1]
+            if suffix.isdigit():
+                snapshots.append((int(suffix), candidate))
+        if not snapshots:
+            return None
+        return max(snapshots)[1]
 
     def snapshot_files(self) -> list[Path]:
         """The copies of the last snapshot, with their original names.
 
         They can be handed to a pool of workers as their starting state.
         """
-        snapshots = sorted(self.snapshot_dir.glob("snapshot-*"))
-        if not snapshots:
+        latest = self._latest_snapshot_dir()
+        if latest is None:
             return []
-        latest = snapshots[-1]
         result: list[Path] = []
         for index, path in enumerate(self.spec.data_paths):
             candidate = latest / str(index) / path.name
@@ -221,10 +249,9 @@ class Twin:
 
     def restore(self) -> None:
         """Bring the state back to the last snapshot."""
-        snapshots = sorted(self.snapshot_dir.glob("snapshot-*"))
-        if not snapshots:
+        latest = self._latest_snapshot_dir()
+        if latest is None:
             return
-        latest = snapshots[-1]
         for index, path in enumerate(self.spec.data_paths):
             source = Path(path)
             candidate = latest / str(index) / source.name

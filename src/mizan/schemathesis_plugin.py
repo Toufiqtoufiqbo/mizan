@@ -33,8 +33,10 @@ def load_policy(path: str | Path | None = None) -> Policy:
     if not candidate:
         return Policy()
     file = Path(candidate)
-    if not file.exists():
-        return Policy()
+    if not file.is_file():
+        # A configured policy that cannot be read must not silently degrade
+        # into an empty policy: the checks would pass without checking anything.
+        raise FileNotFoundError(f"the configured Mizan policy does not exist: {file}")
     return Policy.from_dict(json.loads(file.read_text(encoding="utf-8")))
 
 
@@ -87,10 +89,8 @@ def build_check_class() -> Any:
                         break
                 if owner is not None and owner != identity:
                     principal = self.policy.principal(identity)
-                    if principal.roles:
-                        # A known role may legitimately widen the scope; the
-                        # learned rules decide.
-                        pass
+                    # A known role may legitimately widen the scope; the
+                    # learned rules decide.
                     if not self.policy.principals or not principal.is_privileged():
                         raise AssertionError(
                             f"L2 - `{identity}` received an object owned by `{owner}`. "

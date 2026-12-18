@@ -74,14 +74,16 @@ def decode_token(token: str) -> TokenClaims | None:
     try:
         header = json.loads(_decode_segment(parts[0]))
         payload = json.loads(_decode_segment(parts[1]))
-    except (binascii.Error, ValueError, UnicodeDecodeError):
+    except (binascii.Error, ValueError, UnicodeDecodeError, RecursionError):
+        # Deeply nested JSON is untrusted input: it must yield "no identity",
+        # never abort the request that carried the token.
         return None
     if not isinstance(payload, dict):
         return None
     subject = None
     for claim in SUBJECT_CLAIMS:
         value = payload.get(claim)
-        if isinstance(value, (str, int)):
+        if isinstance(value, (str, int)) and not isinstance(value, bool):
             subject = str(value)
             break
     roles: list[str] = []
@@ -121,7 +123,7 @@ def forge_unsigned(claims: TokenClaims, token: str) -> str | None:
     payload_segment = parts[1] if len(parts) > 1 else ""
     try:
         payload = json.loads(_decode_segment(payload_segment))
-    except (binascii.Error, ValueError):
+    except (binascii.Error, ValueError, RecursionError):
         payload = claims.raw
     return f"{encode(header)}.{encode(payload)}."
 

@@ -344,6 +344,7 @@ class Mizan:
         self.probe_candidates = sum(candidates.values())
         self.probes_executed = 0
         self.executed_by_law = {}
+        self.budget_exhausted = False
         self.l7_evidence = []
         self.inconclusive_checks = []
         self.outcomes = []
@@ -1414,6 +1415,8 @@ class Mizan:
             return []
 
     def _count_rows_for_principal(self, rows: list[dict[str, Any]], invariant: Any, principal_id: str) -> int:
+        if invariant.scope == "global":
+            return len(rows)
         column = None
         contract = self.relationship_contract
         if contract is not None:
@@ -1422,7 +1425,7 @@ class Mizan:
                 column = declared[1]
         if column:
             return sum(1 for row in rows if str(row.get(column, "")) == principal_id)
-        return len(rows) if invariant.scope == "global" else 0
+        return 0
 
     def _probe_confidentiality(self) -> list[Violation]:
         """L7: replay real application HTTP operations and verify their evidence."""
@@ -1549,10 +1552,7 @@ class Mizan:
                     )
                 )
                 owner_payload = _json(owner_response)
-                owner_ok = (
-                    200 <= owner_response.status_code < 300
-                    and str((owner_payload or {}).get("digest", "")) == expected_digest
-                )
+                owner_ok = 200 <= owner_response.status_code < 300 and _payload_digest(owner_payload) == expected_digest
                 if not owner_ok:
                     # A secure mode that blocks everyone is not a fix.
                     self._inconclusive(
@@ -1579,8 +1579,7 @@ class Mizan:
                 )
                 other_payload = _json(other_response)
                 content_match = (
-                    200 <= other_response.status_code < 300
-                    and str((other_payload or {}).get("digest", "")) == expected_digest
+                    200 <= other_response.status_code < 300 and _payload_digest(other_payload) == expected_digest
                 )
 
                 artifact = Artifact(
@@ -1595,9 +1594,9 @@ class Mizan:
                 payload["steps"] = [step.to_dict() for step in steps]
                 payload["payload_integrity"] = {
                     "expected_digest": expected_digest,
-                    "producer_response_digest": str((_json(produced) or {}).get("digest", "")),
-                    "owner_response_digest": str((owner_payload or {}).get("digest", "")),
-                    "consumer_response_digest": str((other_payload or {}).get("digest", "")),
+                    "producer_response_digest": _payload_digest(_json(produced)),
+                    "owner_response_digest": _payload_digest(owner_payload),
+                    "consumer_response_digest": _payload_digest(other_payload),
                     "owner_can_read": owner_ok,
                     "consumer_content_matches": content_match,
                     "source": "application HTTP response",
@@ -1643,8 +1642,6 @@ class Mizan:
                 )
         return violations
 
-        return violations
-
     def _probe_cardinality(self) -> list[Violation]:
         """L6: verify an explicitly declared cardinality invariant from state."""
         violations: list[Violation] = []
@@ -1680,6 +1677,16 @@ class Mizan:
             method, records = operation
             record = self._primary_record(records)
             body = record.body if isinstance(record.body, dict) else {}
+            declared_ownership = contract.ownership.get(invariant.resource_type)
+            ownership_column = declared_ownership[1] if declared_ownership is not None else None
+            if invariant.scope != "global" and not ownership_column:
+                self._inconclusive(
+                    "L6",
+                    invariant.resource_type,
+                    "no declared ownership column is available to count rows per principal",
+                    action="create",
+                )
+                continue
             for principal in self.target.principals:
                 if not principal.token or not self._is_testable(principal):
                     continue
@@ -1792,7 +1799,10 @@ class Mizan:
                 )
                 if record is None:
                     continue
-                working = self._primary_record(records)
+                candidates = [
+                    item for item in records if isinstance(item.body, dict) and declaration.field in item.body
+                ]
+                working = self._primary_record(candidates)
                 if working is not None:
                     record = working
                 body = dict(record.body)
@@ -2294,14 +2304,28 @@ class Mizan:
                 document = json.loads(self.spec_path.read_text(encoding="utf-8"))
             except Exception:
                 return set()
-        schemas = document.get("components", {}).get("schemas", {})
+        schemas = document.get("components", {}).get("schemas", {}) if isinstance(document, dict) else {}
+        if not isinstance(schemas, dict):
+            schemas = {}
         found: set[str] = set()
-        for path_item in document.get("paths", {}).values():
+        paths = document.get("paths", {}) if isinstance(document, dict) else {}
+        if not isinstance(paths, dict):
+            return found
+        for path_item in paths.values():
+            if not isinstance(path_item, dict):
+                continue
             for operation in path_item.values():
                 if not isinstance(operation, dict):
                     continue
                 body = operation.get("requestBody", {})
-                for media in body.get("content", {}).values():
+                if not isinstance(body, dict):
+                    continue
+                content = body.get("content", {})
+                if not isinstance(content, dict):
+                    continue
+                for media in content.values():
+                    if not isinstance(media, dict):
+                        continue
                     schema = media.get("schema", {})
                     for name in _schema_properties(schema, schemas):
                         if is_authority_field(name):
@@ -2433,11 +2457,21 @@ def _json(response: Any) -> Any:
         return getattr(response, "text", "")[:500]
 
 
+def _payload_digest(payload: Any) -> str:
+    """The digest carried by a JSON object response, or empty when there is none."""
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("digest", ""))
+
+
 def _dedupe(violations: list[Violation]) -> list[Violation]:
     """Drop duplicates: the same breach found by two different detectors."""
     seen: set[tuple[str, str | None, str | None]] = set()
     unique: list[Violation] = []
     for violation in violations:
+        # The fixed probe and the data-level analyzer describe the same
+        # breach with slightly different wording; the law, principal and
+        # resource are what identify it.
         key = (violation.law, violation.principal, violation.resource)
         if key in seen:
             continue
