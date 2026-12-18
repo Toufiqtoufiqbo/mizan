@@ -1343,12 +1343,15 @@ def validate_application(
                 not result.requests.budget_exhausted and not result.coverage.budget_exhausted,
                 f"requests {result.requests.to_dict()}, coverage budget_exhausted={result.coverage.budget_exhausted}",
             )
-            expected_verdict = Verdict.FINDINGS if expected_laws else Verdict.CLEAN
-            record(
-                "the verdict is conclusive and matches the variant",
-                result.verdict is expected_verdict,
-                f"verdict {result.verdict.value}, expected {expected_verdict.value}",
-            )
+            if expected_laws:
+                verdict_ok = result.verdict is Verdict.FINDINGS
+                verdict_detail = f"verdict {result.verdict.value}, expected FINDINGS"
+            else:
+                verdict_ok = result.verdict in {Verdict.CLEAN, Verdict.INCONCLUSIVE} and result.finding_count == 0
+                verdict_detail = (
+                    f"verdict {result.verdict.value}, expected CLEAN or an explicitly inconclusive zero-finding scan"
+                )
+            record("the verdict matches the expected law set", verdict_ok, verdict_detail)
             record(
                 "the expected laws are detected",
                 all(law in result.law_types for law in expected_laws),

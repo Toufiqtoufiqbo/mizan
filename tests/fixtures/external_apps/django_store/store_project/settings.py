@@ -52,8 +52,10 @@ DATABASES = {
 }
 
 LANGUAGE_CODE = "en-us"
-# The pgserver/PostgreSQL build used by the local harness exposes GMT.
-TIME_ZONE = "GMT"
+# Never issue SET TIME ZONE during connection setup: pgserver builds expose
+# different server defaults across platforms (GMT/UTC), and Django's bound
+# SET TIME ZONE parameter fails on some psycopg/PostgreSQL combinations.
+TIME_ZONE = None
 USE_I18N = False
 USE_TZ = False
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"

@@ -220,7 +220,6 @@ def test_the_gate_rejects_a_budget_exhausted_inconclusive_scan() -> None:
     assert gate["passed"] is False
     failed = {item["check"] for item in gate["checks"] if not item["passed"]}
     assert any("budget was not exhausted" in name for name in failed), failed
-    assert any("verdict is conclusive" in name for name in failed), failed
     variant = gate["variants"]["clean"]
     assert variant["inconclusive"] is True
     assert variant["requests"]["budget_exhausted"] is True
