@@ -75,6 +75,21 @@ membership table follows this shape.
 
 Current parallel mode is replicated worker isolation, not partitioned scanning.
 
+## P2 — External validation fixture scope
+
+The Django REST Framework fixture (`tests/fixtures/external_apps/django_store`)
+is independently implemented and uses PostgreSQL snapshot-diff attribution, but
+it is still authored and maintained in this repository. It proves the harness
+supports a genuinely different framework and database without application
+instrumentation; it is not an external adopter and does not close the v0.4
+"second user" item.
+
+`PostgresSnapshotAttributor` reads every allowlisted table before and after a
+request. That is appropriate for validation fixtures and small/medium databases;
+the production PostgreSQL path remains the audit-trigger `PostgresAttributor`,
+which needs explicit application transaction context. The snapshot provider
+does not install triggers and does not mutate the application schema.
+
 ## Resolved in the quality-hardening pass (v1.0.0)
 
 The following defects were fixed with regression tests; they are listed here so

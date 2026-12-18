@@ -29,6 +29,31 @@
   documented in `POST_V1_TECHNICAL_DEBT.md`). Phase 1 evidence is summarised in
   `docs/reports/PHASE1_VERIFICATION_REPORT.md`.
 
+### Validation harness and external validation
+- Strict validation manifests: a malformed or unreadable `variants.json` or
+  `mizan-validation.json` raises `ValidationManifestError` (or becomes a
+  setup error in `scan_application`), never a silent fallback to the default
+  scenario matrix.
+- New manifest extension `mizan-validation.json` with launch command
+  placeholders, OpenAPI source, expected variants, explicit identities/roles
+  and SQLite or PostgreSQL database backend; no fixture registry edit is needed.
+- Explicit empty credentials no longer fall back to default credentials; the
+  validation gate now requires a conclusive verdict matching the expected law
+  set, no budget exhaustion, recorded traffic, complete evidence and optional
+  replay of every confirmed finding.
+- `SpecSource` rejects non-http(s) URLs and fixture path traversal; `LaunchSpec`
+  supports placeholder commands/environment and PostgreSQL database references.
+- L3 collection-level POST creation endpoints are no longer treated as
+  cross-identity writes, so clean external scans are `CLEAN` instead of falsely
+  inconclusive.
+- Added `PostgresSnapshotAttributor` (snapshot-diff attribution on PostgreSQL
+  without audit triggers or application instrumentation) and an independent
+  Django 5 + Django REST Framework + PostgreSQL validation fixture with its own
+  authentication/persistence and manifest; CI stage F now runs its suite.
+- Added `benchmarks.external_validation.run` for the four-application external
+  validation benchmark (TP/FP/FN, precision/recall, requests, runtime, peak
+  memory and replay success).
+
 ## 1.0.0 — 2026-12-18
 
 First release delivering the frozen v1 scope (`MIZAN_V1_SCOPE.md`) plus the
