@@ -709,7 +709,7 @@ Law capability matrix (honest reporting; missing evidence is never clean):
 | L2 | SUPPORTED | SUPPORTED | confirmed ownership evidence required |
 | L3 | SUPPORTED | SUPPORTED | confirmed transaction-local attribution required |
 | L4 (field-based) | SUPPORTED | SUPPORTED | trusted protected-field policy + persisted mutation (`MIZAN_V1_CAPABILITY_MATRIX.md`) |
-| L5 | SUPPORTED | PARTIAL | POST-only race probe, executed on an isolated worker |
+| L5 | SUPPORTED | PARTIAL | race probe (POST, plus PUT/PATCH/DELETE for one-shot paths), executed on an isolated worker |
 | L6 (bounds + single-use) | SUPPORTED | SUPPORTED | explicit scoped invariants verified from database state |
 | L7 cache | SUPPORTED | SUPPORTED | PostgreSQL-backed cache evidence provider, and Redis fixture via `.[redis]` |
 | L7 queue | SUPPORTED | SUPPORTED | PostgreSQL-backed queue evidence provider, and Redis fixture via `.[redis]` (queue visibility/read semantics) |

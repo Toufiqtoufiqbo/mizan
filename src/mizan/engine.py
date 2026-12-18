@@ -555,14 +555,13 @@ class Mizan:
 
         counts: dict[str, int] = {}
 
-        # L5 - only POST is actually processed by ``_probe_races``. Counting
-        # PUT/PATCH/DELETE here would inflate eligible coverage with probes the
-        # engine never sends. L6 is not a standalone probe: it is inferred from
-        # the same race evidence and is reported as skipped, not executed.
+        # L5 - the same eligibility guard ``_probe_races`` applies. L6 is not a
+        # standalone probe: it is inferred from the same race evidence and is
+        # reported as skipped, not executed.
         counts["L5"] = sum(
             1
-            for (method, _template), records in examples.items()
-            if method == "POST"
+            for (method, template), records in examples.items()
+            if self._race_eligible(method, template, records)
             and any(record.resource is not None and record.resource.key in owned for record in records)
         )
 
@@ -1978,19 +1977,36 @@ class Mizan:
                     break
         return violations
 
+    def _race_eligible(self, method: str, template: str, records: list[TrafficRecord]) -> bool:
+        """Whether two concurrent identical requests would be suspicious.
+
+        POST probes keep the original guard: a one-shot-looking URL or a body
+        that carries a state field. PUT and PATCH are commonly idempotent, so
+        they - and DELETE - are probed only when the operation itself looks
+        single-use; otherwise two accepted identical updates are normal.
+        """
+        if not records:
+            return False
+        record = records[0]
+        url = self._url(record.path)
+        if method == "POST":
+            return looks_single_use(url) or looks_single_use(template) or self._changes_state(record)
+        if method in {"PUT", "PATCH", "DELETE"}:
+            return looks_single_use(url) or looks_single_use(template) or looks_single_use(record.path)
+        return False
+
     def _probe_races(self) -> list[Violation]:
         """L5 / L6 - concurrent identical actions that must not both succeed."""
         violations: list[Violation] = []
         self._restore()
         for (method, template), records in self._examples().items():
-            if method != "POST":
+            if method not in {"POST", "PUT", "PATCH", "DELETE"}:
                 continue
             record = records[0]
             principal = self.target.principal(record.principal or "")
             if principal is None:
                 continue
-            url = self._url(record.path)
-            if not (looks_single_use(url) or self._changes_state(record)):
+            if not self._race_eligible(method, template, records):
                 continue
             body = record.body if isinstance(record.body, dict) else None
             for candidate_url, _resource in self._candidate_urls(method, template, records):

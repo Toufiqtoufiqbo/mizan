@@ -13,10 +13,18 @@ benchmark + full suite; do not mask with retries. PR #15 also documented 6
 transient failures in a PostgreSQL-heavy batch under load that passed on a
 clean rerun (see `PR15_REDIS_SAFETY_REPORT.md` §11).
 
-## P1 — L5 PostgreSQL scope
+## P2 — L5 race heuristic scope
 
-POST-only race probe. PUT/PATCH/DELETE race support is not implemented and is
-documented as unsupported rather than claimed.
+Concurrent probes cover POST (a one-shot-looking path or a body carrying a
+state field) and PUT/PATCH/DELETE only when the operation path looks
+single-use; idempotent updates are deliberately not flagged. The generic
+engine implements this for both SQLite and PostgreSQL runs.
+
+## P2 — L6 bounded inputs
+
+Cardinality invariants declared in the relationship contract support both
+`principal` and `global` scope (the global bound counts every row in the
+table). OpenAPI `maxItems` semantics are still deferred.
 
 ## P1 — L7 fixture backend scope
 
@@ -38,10 +46,6 @@ Logs, metrics and background-job providers are deferred from v1.
 
 Grant tables and tenant membership relationships are deferred; v1 covers
 declared scalar protected fields only.
-
-## P2 — L6 global quotas and bounded inputs
-
-Global quota analysis and `maxItems` semantics are deferred.
 
 ## P2 — Distributed parallel scanning
 

@@ -279,7 +279,7 @@ class GuidedSearch:
 
         That is where a one-shot action must reject the second request.
         """
-        if method not in {"POST", "PUT", "PATCH"}:
+        if method not in {"POST", "PUT", "PATCH", "DELETE"}:
             return []
         variants: list[Action] = []
         for path in self._paths_for(template, record_path, principal, own_only=True):
@@ -522,12 +522,13 @@ class GuidedSearch:
             return 0.0, []
         session = self.engine.target.session_for(principal)
         url = self.engine._url(action.path)
+        json_body = action.body if action.method not in {"GET", "HEAD", "DELETE"} else None
 
         def call():
             return session.request(
                 action.method,
                 url,
-                json=action.body if action.body is not None else {},
+                json=json_body,
                 timeout=self.engine.target.timeout,
             )
 
