@@ -24,6 +24,10 @@
 - Added direct unit tests for the PostgreSQL Twin's pure safety helpers (DSN
   parsing/redaction, generated database names, cancellation token handlers and
   passfile lifecycle) in `tests/test_postgres_twin_helpers.py`.
+- Closed the P1 intermittent PostgreSQL Twin test item after five consecutive
+  green CI runs on the mitigated tree (root cause not reproduced; mitigation
+  documented in `POST_V1_TECHNICAL_DEBT.md`). Phase 1 evidence is summarised in
+  `docs/reports/PHASE1_VERIFICATION_REPORT.md`.
 
 ## 1.0.0 — 2026-12-18
 

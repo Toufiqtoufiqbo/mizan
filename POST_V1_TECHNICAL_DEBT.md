@@ -1,6 +1,6 @@
 # Post-v1 tracked technical debt
 
-## P1 — Intermittent PostgreSQL Twin lifecycle tests (inherited)
+## P1 — Intermittent PostgreSQL Twin lifecycle tests (resolved in the post-1.0.0 verification pass)
 
 `tests/test_postgres_twin.py::test_session_that_disappears_during_preflight_allows_cleanup`
 and `::test_valid_cleaned_intent_and_cleaned_record_are_idempotent` failed once
@@ -20,8 +20,11 @@ Test-only mitigations were applied: PostgreSQL test DSN `connect_timeout`
 raised from 5s to 15s, a bounded 10s wait for closing backends in the test
 `_drop_database` teardown helper, and wider thread-wait deadlines in the
 vanishing-session test. Production `cleanup_run` and its bounded 5s drain are
-unchanged; no retry rule, skip or `xfail` was added. Keep this item open until
-five consecutive green CI runs have no recurrence.
+unchanged; no retry rule, skip or `xfail` was added. Five consecutive green CI
+runs on the mitigated tree (`4095fc0`, `8affee9`, `9fe7681`, `07dd859`,
+`0afa17b`) had no recurrence, so the item is closed. Reopen if the flake
+returns; the root cause was never reproduced and the fix is mitigation, not a
+proven repair.
 
 ## P2 — L5 race heuristic scope
 
