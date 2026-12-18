@@ -652,16 +652,17 @@ def _guided_attack(engine: Mizan, budget: int) -> list[Any]:
     return result.violations
 
 
-def _split_command(command: str) -> list[str]:
+def _split_command(command: str, *, windows: bool | None = None) -> list[str]:
     import shlex
 
+    is_windows = os.name == "nt" if windows is None else windows
     try:
         # POSIX shlex treats a backslash as an escape character, which strips
         # the separators from Windows paths such as C:\venv\Scripts\python.exe.
-        parts = shlex.split(command, posix=(os.name != "nt"))
+        parts = shlex.split(command, posix=not is_windows)
     except ValueError as exc:
         raise click.UsageError(f"invalid --command: {exc}") from None
-    if os.name == "nt":
+    if is_windows:
         parts = [
             part[1:-1] if len(part) >= 2 and part[0] == part[-1] and part[0] in {"'", '"'} else part for part in parts
         ]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -419,11 +418,10 @@ def test_cli_regress_handles_a_missing_principal(tmp_path: Path) -> None:
     compile(generated.read_text(encoding="utf-8"), str(generated), "exec")
 
 
-@pytest.mark.skipif(os.name != "nt", reason="Windows path splitting")
 def test_windows_command_paths_keep_their_backslashes() -> None:
     from mizan.cli import _split_command
 
-    assert _split_command(r'"C:\venv\Scripts\python.exe" -m app --port {port}') == [
+    assert _split_command(r'"C:\venv\Scripts\python.exe" -m app --port {port}', windows=True) == [
         r"C:\venv\Scripts\python.exe",
         "-m",
         "app",
