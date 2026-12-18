@@ -30,7 +30,11 @@ def _jwt(secret: str, payload: dict[str, Any], *, algorithm: str = "HS256", tamp
     body = _b64(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
     signature = _b64(hmac.new(secret.encode("utf-8"), f"{header}.{body}".encode("ascii"), hashlib.sha256).digest())
     if tamper:
-        signature = signature[:-1] + ("A" if signature[-1] != "A" else "B")
+        # Flip a byte of the decoded MAC: changing the last base64url
+        # character can only touch padding bits and decode to the same bytes.
+        raw = bytearray(base64.urlsafe_b64decode(signature + "=" * (-len(signature) % 4)))
+        raw[0] ^= 0x01
+        signature = _b64(bytes(raw))
     return f"{header}.{body}.{signature}"
 
 
