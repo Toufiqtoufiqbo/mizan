@@ -64,11 +64,27 @@ production identity provider:
 
 ```bash
 pip install -e '.[server]'
-MIZAN_SERVER_USERS='alice=change-me' python -m mizan.server --port 8000
+MIZAN_SERVER_USERS='alice=change-me' \
+MIZAN_SCAN_TOKENS='{"alice":"<target-alice-token>","bob":"<target-bob-token>"}' \
+python -m mizan.server --port 8000
 ```
 
-Scan targets are restricted by `MIZAN_ALLOWED_TARGETS` (loopback by default);
-widen that list only deliberately, for targets you own.
+The server runs a background scan worker by default (`--no-worker` or
+`MIZAN_SERVER_WORKER=0` disables it). `POST /scans` queues a scan of `target`
+(a base URL, or the OpenAPI document URL itself); the worker fetches the
+document, learns normal traffic through the recording proxy, attacks the
+learned laws, stores the findings and writes the proof bundles under
+`bundle_root/<scan_id>/`. `MIZAN_SCAN_TOKENS` holds the target application's
+bearer tokens and is read from the environment only - it is never stored in
+the control-plane database. Without configured identities a scan fails with an
+explicit error instead of reporting an empty result. Scan status moves through
+`queued`, `running` and `completed`, `failed` or `cancelled`;
+`POST /scans/{id}/cancel` cancels a scan that has not started yet. When
+embedding the app, pass `create_app(..., worker=True, scan_tokens=...)`.
+
+Scan targets are restricted by `MIZAN_ALLOWED_TARGETS` (loopback by default)
+and optionally `MIZAN_ALLOWED_TARGET_PORTS`; widen those lists only
+deliberately, for targets you own.
 
 If an optional feature stops with its install command in the error — for
 example `pip install 'mizan[server]'` or the PostgreSQL `'.[postgres]'`
