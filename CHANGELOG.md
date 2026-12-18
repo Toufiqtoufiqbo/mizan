@@ -21,6 +21,9 @@
   truncation, schema property resolution) into `mizan.engine_helpers` with
   direct unit tests; `mizan.engine` re-exports the existing names so internal
   and external imports are unchanged.
+- Added direct unit tests for the PostgreSQL Twin's pure safety helpers (DSN
+  parsing/redaction, generated database names, cancellation token handlers and
+  passfile lifecycle) in `tests/test_postgres_twin_helpers.py`.
 
 ## 1.0.0 — 2026-12-18
 
