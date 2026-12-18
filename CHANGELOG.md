@@ -61,3 +61,6 @@
 - New test suites: control-plane/proxy hardening, scan worker, server auth,
   race methods, L6 global bounds, L4 relationship grants and scan quality
   hardening.
+- Packaging metadata declares the MIT license (SPDX) and ships `LICENSE`;
+  `mizan.__version__` now matches the package version, and `py.typed` marks the
+  package as typed for consumers.

@@ -75,6 +75,19 @@ def test_version_matches_the_documented_release_history() -> None:
     assert _project()["project"]["version"] == "0.2.2"
 
 
+def test_runtime_version_matches_the_package_metadata() -> None:
+    """``mizan.__version__`` and the built distribution must never disagree."""
+    import mizan
+
+    assert mizan.__version__ == _project()["project"]["version"]
+
+
+def test_the_package_ships_a_typed_marker() -> None:
+    assert (ROOT / "src" / "mizan" / "py.typed").exists()
+    package_data = _project()["tool"]["setuptools"]["package-data"]
+    assert "py.typed" in package_data["mizan"]
+
+
 def test_missing_driver_produces_an_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:
     from mizan.postgres_twin import TwinLifecycleError, _conninfo
 
