@@ -60,9 +60,9 @@ replayable proof bundles, a real control plane and two database backends
 - Historical reports moved to `docs/reports/`.
 - `pytest-cov`, `pytest-xdist` and `mypy` added to the dev extra; CI enforces
   mypy on the core identity/token modules and a coverage floor.
-- Test suite collects 929 tests; the fast non-integration suite reports
-  803 passed, 126 deselected (the deselected tests are the real
-  PostgreSQL/Redis integration suites, which run in CI).
+- Test suite collects 931 tests; the fast non-integration selection is
+  805 tests (126 deselected by the real PostgreSQL/Redis integration markers,
+  which run in CI).
 
 ## Verified scope
 
@@ -88,9 +88,10 @@ known debt are tracked in `POST_V1_TECHNICAL_DEBT.md`.
 The full CI suite (ten mandatory stages, including real PostgreSQL and Redis
 services, benchmarks, self-scan, independent Flask application and the
 cross-framework gate) must pass on the release commit; see the GitHub Actions
-run for this tag. Local pre-release checks on the release branch: `ruff check`
-and `ruff format --check` clean, `mypy` clean, and the fast non-integration
-suite green.
+run for this tag. Local pre-release checks on the release branch: `ruff check`,
+`ruff format --check` and `mypy` clean, packaging tests green, and the targeted
+unit suites green. The full unit suite and the real PostgreSQL/Redis
+integration suites run in CI on the release pull request.
 
 ## Not claimed in 1.0.0
 
