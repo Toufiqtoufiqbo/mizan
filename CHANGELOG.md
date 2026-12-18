@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased — quality hardening
+## 1.0.0 — 2026-12-18
+
+First release delivering the frozen v1 scope (`MIZAN_V1_SCOPE.md`) plus the
+quality-hardening extensions below. See `RELEASE_NOTES_1.0.0.md`.
 
 ### Control plane (`mizan.server`)
 - Background scan worker executes queued scans end-to-end (learn → attack →

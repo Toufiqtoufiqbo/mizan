@@ -129,6 +129,9 @@ them a false positive on every successful request.
       the IPv6 form of a target is understood, the SARIF validator says it is
       structural
 - [x] **CI**: every mandatory stage fails when its suite is skipped
+
+## 1.0.0 (done - quality hardening)
+
 - [x] **Background scan worker**: queued control-plane scans run end-to-end
       with a real lifecycle (`queued/running/completed/failed/cancelled`),
       crash recovery, cancellation of queued scans and `/metrics`
@@ -158,11 +161,8 @@ them a false positive on every successful request.
       parties can add cases
 ## Later (v0.3 - the rest of the laws)
 
-- [x] **L7 logs & metrics providers** - path confidentiality for logs and
-      metrics through application-owned events (cache and queue remain
-      supported; a dedicated logs/metrics fixture application and background
-      jobs remain deferred, see `MIZAN_V1_SCOPE.md`)
-- [ ] **L6** - full cardinality coverage (single-use tokens, bounded counters)
+- [ ] **L6** - OpenAPI `maxItems` input bounds and remaining bounded-counter
+      cases (per-principal, global and single-use scopes shipped in 1.0.0)
 - [ ] **Process mining** - derive the state machine from event logs and report
       workflow violations (shipping before payment, approving twice, ...)
 - [ ] **Authorization matrix** - subject x resource x action, mined from traces

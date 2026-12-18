@@ -70,9 +70,11 @@ def test_documented_and_code_referenced_extras_exist() -> None:
 
 
 def test_version_matches_the_documented_release_history() -> None:
-    # reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md is the actual release record.
+    # reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md is the historical external
+    # validation record; RELEASE_NOTES_1.0.0.md is the current release record.
     assert (ROOT / "reports" / "MIZAN_0.2.2_EXTERNAL_VALIDATION.md").exists()
-    assert _project()["project"]["version"] == "0.2.2"
+    assert (ROOT / "RELEASE_NOTES_1.0.0.md").exists()
+    assert _project()["project"]["version"] == "1.0.0"
 
 
 def test_runtime_version_matches_the_package_metadata() -> None:

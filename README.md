@@ -278,8 +278,9 @@ when the suite is skipped or when a variant reports a law it should not.
 
 Testing somebody else's application is what exposed six real defects in the
 engine - among them a false positive on every successful request, and a blind
-spot against applications that do not use JWTs. See
-`reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md`.
+spot against applications that do not use JWTs. The historical validation
+record is `reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md`; the current release
+record is `RELEASE_NOTES_1.0.0.md`.
 
 ---
 
@@ -727,11 +728,12 @@ Law capability matrix (honest reporting; missing evidence is never clean):
 | L2 | SUPPORTED | SUPPORTED | confirmed ownership evidence required |
 | L3 | SUPPORTED | SUPPORTED | confirmed transaction-local attribution required |
 | L4 (field-based) | SUPPORTED | SUPPORTED | trusted protected-field policy + persisted mutation (`MIZAN_V1_CAPABILITY_MATRIX.md`) |
+| L4 (relationship grants) | SUPPORTED | PARTIAL | declared grant table + live rows; PostgreSQL shares the engine path (`tests/test_l4_relationship.py`) |
 | L5 | SUPPORTED | PARTIAL | race probe (POST, plus PUT/PATCH/DELETE for one-shot paths), executed on an isolated worker |
-| L6 (bounds + single-use) | SUPPORTED | SUPPORTED | explicit scoped invariants verified from database state |
+| L6 (bounds + single-use) | SUPPORTED | SUPPORTED | explicit scoped invariants verified from database state (per-principal and declared global bounds) |
 | L7 cache | SUPPORTED | SUPPORTED | PostgreSQL-backed cache evidence provider, and Redis fixture via `.[redis]` |
 | L7 queue | SUPPORTED | SUPPORTED | PostgreSQL-backed queue evidence provider, and Redis fixture via `.[redis]` (queue visibility/read semantics) |
-| L7 logs / metrics | UNSUPPORTED | UNSUPPORTED | deferred from v1 |
+| L7 logs / metrics | UNSUPPORTED | PARTIAL | PostgreSQL provider-level support in `l7_events` (`PostgresLogsProvider`/`PostgresMetricsProvider`); no dedicated fixture application yet |
 
 `mizan replay` re-executes the recorded producer/consumer HTTP sequence against
 the target and recomputes the result; generated L7 regressions verify the same
@@ -744,6 +746,11 @@ violation is confirmed from persisted database evidence (see
 `tests/test_pg_l4_l6.py`). It does not mean every possible authority field or
 bound is covered: the declaration must name the field or invariant, its source
 and its confidence. A field name alone is never evidence.
+
+The 1.0.0 extensions follow the same evidence rule: relationship grants and
+global bounds are integration-tested on SQLite and use the shared engine path
+on PostgreSQL; L7 logs/metrics are PostgreSQL provider-level support only and
+the generic backend reports them unsupported.
 
 The command prints a machine-readable `postgres backend status` line. Its
 `laws_executed` field is derived from recorded probe executions, never from a

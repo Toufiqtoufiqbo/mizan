@@ -619,7 +619,7 @@ def create_app(
 
     app = FastAPI(
         title="Mizan",
-        version="0.2.2",
+        version="1.0.0",
         description="Law-driven API security testing.",
         lifespan=lifespan,
     )

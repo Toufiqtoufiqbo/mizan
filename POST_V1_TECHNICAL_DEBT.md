@@ -60,7 +60,7 @@ membership table follows this shape.
 
 Current parallel mode is replicated worker isolation, not partitioned scanning.
 
-## Resolved in the quality-hardening pass (unreleased)
+## Resolved in the quality-hardening pass (v1.0.0)
 
 The following defects were fixed with regression tests; they are listed here so
 the debt file keeps an accurate history:

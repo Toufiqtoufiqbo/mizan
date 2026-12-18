@@ -1,10 +1,13 @@
-# Mīzān v1 — frozen product scope
+# Mizan v1 — product scope (v1.0.0)
 
-Baseline: merged `main`. Frozen v1 scope unchanged by PR #14
+Baseline: merged `main`. The frozen v1 scope was unchanged by PR #14
 (`8aef41886d442b3361df91be5b79fdaa5553d240`, PR #14 merge) and by PR #15
 Redis L7 verification (merge `665b5e8caea4c41fce83846a97a24d1dae3dcd70`).
-CI must succeed on merged main; a known transient PostgreSQL flake under load
-is tracked in `POST_V1_TECHNICAL_DEBT.md`, not hidden or retried away.
+The v1.0.0 quality-hardening release completes that scope and adds the
+extensions listed below; no previously declared capability was removed or
+weakened. CI must succeed on merged main; a known transient PostgreSQL flake
+under load is tracked in `POST_V1_TECHNICAL_DEBT.md`, not hidden or retried
+away.
 
 ## In scope
 
@@ -21,13 +24,37 @@ is tracked in `POST_V1_TECHNICAL_DEBT.md`, not hidden or retried away.
 Providers and backends must report capability per category, not as a single
 umbrella claim.
 
+## Extensions shipped in 1.0.0 beyond the frozen baseline
+
+- **L4 relationship grants**: a protected field may declare a relationship grant
+  table (`authority.fields[].relationship = {table, resource_fk,
+  principal_fk}`); live rows authorize the matching actor. Validated against the
+  database schema; integration-tested on SQLite (PostgreSQL shares the engine
+  and attributor path).
+- **L5 race methods**: PUT/PATCH/DELETE are also probed for operations that look
+  single-use; idempotent updates are not flagged. PostgreSQL L5 remains
+  `partial` as before.
+- **L6 global bounds**: contract-declared bounds with `scope: global` count
+  rows across every principal. Integration-tested on SQLite (PostgreSQL shares
+  the engine path).
+- **L7 logs / metrics providers**: PostgreSQL application-event providers
+  (`PostgresLogsProvider`, `PostgresMetricsProvider`) observe `log_*` and
+  `metric_*` operations in the `l7_events` stream. This is provider-level
+  support: there is no dedicated logs/metrics fixture application yet.
+
 ## Deferred (not advertised in v1)
 
-- General log, metrics and background-job confidentiality analysis.
-- Full relationship-based authority analysis.
-- Global quota analysis without reliable evidence.
+- Background-job confidentiality analysis and a dedicated logs/metrics fixture
+  application.
+- RabbitMQ/Kafka or other event sources beyond the PostgreSQL `l7_events`
+  stream and Redis streams.
+- Full relationship-graph authority analysis beyond explicitly declared grant
+  tables.
+- OpenAPI `maxItems` input bounds and remaining bounded-counter cases.
 - Arbitrary application-specific security inference.
-- Distributed high-performance parallel scanning.
+- Distributed high-performance parallel scanning (V1 parallel mode is
+  replicated isolated workers, not partitioned scanning).
+- A second external user, PR/Jira triage integrations, web UI and Docker image.
 
 ## Safety invariants
 

@@ -1,6 +1,6 @@
 [project]
 name = "mizan"
-version = "0.2.2"
+version = "1.0.0"
 description = "Mizan - law-driven API security testing. Write-side taint, authority creation, TOCTOU races and reproducible proof bundles, built on top of Schemathesis."
 readme = "README.md"
 requires-python = ">=3.11"
