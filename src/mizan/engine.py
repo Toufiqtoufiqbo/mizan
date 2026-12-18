@@ -598,6 +598,8 @@ class Mizan:
                         if attacker.id != resource.owner and attacker.token:
                             l2_checks.add(("L2", "read", resource.key, attacker.id))
             elif method in {"POST", "PUT", "PATCH"} and any(isinstance(record.body, dict) for record in records):
+                if method == "POST" and "{id}" not in _template:
+                    continue
                 for _url, resource in self._candidate_urls(method, _template, records):
                     if resource is None or not resource.owner:
                         continue
@@ -1242,6 +1244,10 @@ class Mizan:
         examples = self._examples()
         for (method, template), records in examples.items():
             if method not in {"POST", "PUT", "PATCH"}:
+                continue
+            if method == "POST" and "{id}" not in template:
+                # A collection-level POST creates a new object for the caller;
+                # it is not a cross-identity write to an existing resource.
                 continue
             record = next((r for r in records if isinstance(r.body, dict)), None)
             if record is None:
