@@ -108,7 +108,7 @@ class ConnectionPool:
         self.created = 0
         self.active = 0
         for _ in range(size):
-            self._add(psycopg.connect(dsn, connect_timeout=5))
+            self._add(psycopg.connect(dsn, connect_timeout=15))
 
     def _add(self, connection: Any) -> None:
         self._owned.append(connection)
@@ -116,7 +116,7 @@ class ConnectionPool:
         self._idle.put(connection)
 
     def _new(self) -> Any:
-        connection = psycopg.connect(self.dsn, connect_timeout=5)
+        connection = psycopg.connect(self.dsn, connect_timeout=15)
         with self._lock:
             self._owned.append(connection)
             self.created += 1
@@ -179,7 +179,7 @@ def create_app(variant: str = "clean", *, dsn: str | None = None, schema: str | 
         return f"{_quote(app.config['PG_SCHEMA'])}.{_quote(name)}"
 
     def direct() -> psycopg.Connection:
-        return psycopg.connect(app.config["PG_DSN"] or None, connect_timeout=5)
+        return psycopg.connect(app.config["PG_DSN"] or None, connect_timeout=15)
 
     @contextlib.contextmanager
     def connect() -> Iterator[psycopg.Connection]:

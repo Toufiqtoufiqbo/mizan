@@ -16,6 +16,8 @@ from werkzeug.serving import make_server
 
 from mizan.confidentiality import (
     PostgresCacheProvider,
+    PostgresLogsProvider,
+    PostgresMetricsProvider,
     PostgresQueueProvider,
     replay_l7,
     replay_outcome_is_inconclusive,
@@ -31,7 +33,7 @@ TOKENS = {"alice": "twin-alice", "bob": "twin-bob"}
 def dsn():
     value = os.environ.get("MIZAN_TEST_POSTGRES_DSN")
     if value:
-        dsn_value = value if "connect_timeout" in value else value + "?connect_timeout=5"
+        dsn_value = value if "connect_timeout" in value else value + "?connect_timeout=15"
     else:
         pgserver = pytest.importorskip("pgserver", reason="a real PostgreSQL is required")
         server = pgserver.get_server(pgdata=Path(tempfile.mkdtemp(prefix="mizan-l7-app-")), cleanup_mode="delete")
@@ -66,39 +68,35 @@ def _serve_flask(app):
 
 
 def _policy(category: str, readers=("alice",)) -> dict:
-    if category == "cache":
-        return {
-            "category": "cache",
-            "resource": "items",
-            "scope": "tenant-a",
-            "classification": "private",
-            "authorized_readers": list(readers),
-            "source": "trusted_contract",
-            "confidence": "confirmed",
-            "producer_path": "/artifacts",
-            "consumer_path_template": "/artifacts/{id}",
-            "consumer_method": "GET",
-        }
+    paths = {
+        "cache": ("/artifacts", "/artifacts/{id}", "GET"),
+        "queue": ("/messages", "/messages/{id}/consume", "POST"),
+        "logs": ("/logs", "/logs/{id}", "GET"),
+        "metrics": ("/metrics", "/metrics/{id}", "GET"),
+    }
+    producer_path, consumer_template, consumer_method = paths[category]
     return {
-        "category": "queue",
-        "resource": "messages",
+        "category": category,
+        "resource": category,
         "scope": "tenant-a",
         "classification": "private",
         "authorized_readers": list(readers),
         "source": "trusted_contract",
         "confidence": "confirmed",
-        "producer_path": "/messages",
-        "consumer_path_template": "/messages/{id}/consume",
-        "consumer_method": "POST",
+        "producer_path": producer_path,
+        "consumer_path_template": consumer_template,
+        "consumer_method": consumer_method,
     }
 
 
 def _engine(dsn, port, category, principals=None, policy=None):
-    provider = (
-        PostgresCacheProvider(dsn, namespace=f"app-{uuid.uuid4().hex}")
-        if category == "cache"
-        else PostgresQueueProvider(dsn, namespace=f"app-{uuid.uuid4().hex}")
-    )
+    provider_classes = {
+        "cache": PostgresCacheProvider,
+        "queue": PostgresQueueProvider,
+        "logs": PostgresLogsProvider,
+        "metrics": PostgresMetricsProvider,
+    }
+    provider = provider_classes[category](dsn, namespace=f"app-{uuid.uuid4().hex}")
     if principals is None:
         principals = [Principal(id=name, token=token, roles=("user",)) for name, token in TOKENS.items()]
     engine = Mizan(
@@ -112,7 +110,7 @@ def _engine(dsn, port, category, principals=None, policy=None):
     return engine, provider
 
 
-@pytest.mark.parametrize("category", ["cache", "queue"])
+@pytest.mark.parametrize("category", ["cache", "queue", "logs", "metrics"])
 @pytest.mark.parametrize(
     ("variant", "expected_findings"),
     [("vulnerable", 1), ("secure", 0)],
@@ -142,7 +140,7 @@ def test_application_operations_decide_authorization(dsn, app_server, category, 
         thread.join(timeout=5)
 
 
-@pytest.mark.parametrize("category", ["cache", "queue"])
+@pytest.mark.parametrize("category", ["cache", "queue", "logs", "metrics"])
 def test_replay_reproduces_http_sequence(dsn, app_server, category, monkeypatch) -> None:
     monkeypatch.setenv("MIZAN_TOKEN_ALICE", TOKENS["alice"])
     monkeypatch.setenv("MIZAN_TOKEN_BOB", TOKENS["bob"])

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Verification
+- PostgreSQL integration tests for L4 relationship-grant tables and L6 global
+  bounds (`tests/test_pg_relationship_global.py`), and CI wiring for
+  `tests/test_pg_l4_l6.py` (previously collected but not run by any stage).
+- Test-harness stability under load: longer PostgreSQL connect timeouts for
+  tests, bounded teardown wait for closing backends and wider thread
+  synchronization deadlines (production cleanup safeguards unchanged; P1
+  transient flake remains tracked).
+- L7 logs and metrics are now verification-backed through the fixture
+  application's real `/logs` and `/metrics` HTTP operations, and
+  `provider_from_evidence` can reconstruct both providers for replay; the
+  capability matrix no longer reports them partial.
+
 ## 1.0.0 — 2026-12-18
 
 First release delivering the frozen v1 scope (`MIZAN_V1_SCOPE.md`) plus the

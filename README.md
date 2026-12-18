@@ -728,12 +728,12 @@ Law capability matrix (honest reporting; missing evidence is never clean):
 | L2 | SUPPORTED | SUPPORTED | confirmed ownership evidence required |
 | L3 | SUPPORTED | SUPPORTED | confirmed transaction-local attribution required |
 | L4 (field-based) | SUPPORTED | SUPPORTED | trusted protected-field policy + persisted mutation (`MIZAN_V1_CAPABILITY_MATRIX.md`) |
-| L4 (relationship grants) | SUPPORTED | PARTIAL | declared grant table + live rows; PostgreSQL shares the engine path (`tests/test_l4_relationship.py`) |
+| L4 (relationship grants) | SUPPORTED | SUPPORTED | declared grant table + live rows (`tests/test_l4_relationship.py`, `tests/test_pg_relationship_global.py`) |
 | L5 | SUPPORTED | PARTIAL | race probe (POST, plus PUT/PATCH/DELETE for one-shot paths), executed on an isolated worker |
 | L6 (bounds + single-use) | SUPPORTED | SUPPORTED | explicit scoped invariants verified from database state (per-principal and declared global bounds) |
 | L7 cache | SUPPORTED | SUPPORTED | PostgreSQL-backed cache evidence provider, and Redis fixture via `.[redis]` |
 | L7 queue | SUPPORTED | SUPPORTED | PostgreSQL-backed queue evidence provider, and Redis fixture via `.[redis]` (queue visibility/read semantics) |
-| L7 logs / metrics | UNSUPPORTED | PARTIAL | PostgreSQL provider-level support in `l7_events` (`PostgresLogsProvider`/`PostgresMetricsProvider`); no dedicated fixture application yet |
+| L7 logs / metrics | UNSUPPORTED | SUPPORTED | application-backed HTTP probe + application events (PostgreSQL fixture: `tests/test_l7_application_backed.py`) |
 
 `mizan replay` re-executes the recorded producer/consumer HTTP sequence against
 the target and recomputes the result; generated L7 regressions verify the same
@@ -748,9 +748,11 @@ bound is covered: the declaration must name the field or invariant, its source
 and its confidence. A field name alone is never evidence.
 
 The 1.0.0 extensions follow the same evidence rule: relationship grants and
-global bounds are integration-tested on SQLite and use the shared engine path
-on PostgreSQL; L7 logs/metrics are PostgreSQL provider-level support only and
-the generic backend reports them unsupported.
+global bounds are integration-tested on SQLite and PostgreSQL
+(`tests/test_pg_relationship_global.py`); L7 logs/metrics are verified through
+real fixture-application HTTP operations and application records on PostgreSQL
+(`tests/test_l7_application_backed.py`), while the generic backend reports
+them unsupported.
 
 The command prints a machine-readable `postgres backend status` line. Its
 `laws_executed` field is derived from recorded probe executions, never from a

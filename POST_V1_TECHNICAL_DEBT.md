@@ -13,6 +13,16 @@ benchmark + full suite; do not mask with retries. PR #15 also documented 6
 transient failures in a PostgreSQL-heavy batch under load that passed on a
 clean rerun (see `docs/reports/PR15_REDIS_SAFETY_REPORT.md` §11).
 
+Status after the post-1.0.0 verification pass: **not reproduced.** Four repeated
+runs of the two named tests overlapped with
+`python -m benchmarks.postgres_engine.run` all passed (2 passed each run).
+Test-only mitigations were applied: PostgreSQL test DSN `connect_timeout`
+raised from 5s to 15s, a bounded 10s wait for closing backends in the test
+`_drop_database` teardown helper, and wider thread-wait deadlines in the
+vanishing-session test. Production `cleanup_run` and its bounded 5s drain are
+unchanged; no retry rule, skip or `xfail` was added. Keep this item open until
+five consecutive green CI runs have no recurrence.
+
 ## P2 — L5 race heuristic scope
 
 Concurrent probes cover POST (a one-shot-looking path or a body carrying a
@@ -42,9 +52,11 @@ deletion command is used, and missing ownership metadata fails closed (403).
 
 `PostgresLogsProvider` and `PostgresMetricsProvider` observe application-owned
 `log_write`/`log_read` and `metric_write`/`metric_read` events in the same
-`l7_events` table as cache/queue. They are provider-level support: there is no
-dedicated logs/metrics fixture application yet. Background-job providers remain
-deferred.
+`l7_events` table as cache/queue. The L7 fixture application now serves real
+HTTP log and metric operations (`/logs`, `/metrics`), and the providers are
+reconstructible for replay (`provider_from_evidence`), verified in
+`tests/test_l7_application_backed.py`. Background-job providers remain
+deferred; Redis and RabbitMQ/Kafka are not claimed for logs/metrics.
 
 ## P2 — L4 relationship-based authority
 

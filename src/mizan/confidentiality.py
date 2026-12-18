@@ -548,6 +548,10 @@ def provider_from_evidence(data: dict[str, Any], dsn: str) -> ConfidentialityEvi
         return PostgresCacheProvider(dsn, namespace=namespace, shared_key=shared_key)
     if name == PostgresQueueProvider.name:
         return PostgresQueueProvider(dsn, namespace=namespace, shared_key=shared_key)
+    if name == PostgresLogsProvider.name:
+        return PostgresLogsProvider(dsn, namespace=namespace, shared_key=shared_key)
+    if name == PostgresMetricsProvider.name:
+        return PostgresMetricsProvider(dsn, namespace=namespace, shared_key=shared_key)
     if name == RedisCacheProvider.name:
         return RedisCacheProvider(dsn, namespace=namespace, shared_key=shared_key)
     if name == RedisQueueProvider.name:

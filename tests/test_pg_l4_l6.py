@@ -22,7 +22,7 @@ TOKENS = {"alice": "twin-alice", "bob": "twin-bob"}
 def dsn():
     value = os.environ.get(DSN_ENV) or os.environ.get("MIZAN_TEST_POSTGRES_DSN")
     if value:
-        dsn_value = value if "connect_timeout" in value else value + "?connect_timeout=5"
+        dsn_value = value if "connect_timeout" in value else value + "?connect_timeout=15"
     else:
         pgserver = pytest.importorskip("pgserver", reason="a real PostgreSQL is required")
         dsn_value = pgserver.get_server(
