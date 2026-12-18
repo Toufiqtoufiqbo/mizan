@@ -28,7 +28,7 @@ class PathCategory(StrEnum):
     METRICS = "metrics"
 
 
-IMPLEMENTED_CATEGORIES = frozenset({PathCategory.CACHE, PathCategory.QUEUE})
+IMPLEMENTED_CATEGORIES = frozenset({PathCategory.CACHE, PathCategory.QUEUE, PathCategory.LOGS, PathCategory.METRICS})
 
 
 class EvidenceState(StrEnum):
@@ -364,6 +364,28 @@ class PostgresQueueProvider(_PostgresProvider):
     operations = ("queue_publish", "queue_consume")
 
 
+class PostgresLogsProvider(_PostgresProvider):
+    """Evidence adapter for application-performed log writes and reads.
+
+    The application owns its log pipeline and records ``log_write`` /
+    ``log_read`` events with provenance and digest in ``l7_events``; the
+    provider only observes them. A log backend without such events fails
+    closed.
+    """
+
+    category = PathCategory.LOGS
+    name = "postgres-logs-app-v1"
+    operations = ("log_write", "log_read")
+
+
+class PostgresMetricsProvider(_PostgresProvider):
+    """Evidence adapter for application-performed metric writes and reads."""
+
+    category = PathCategory.METRICS
+    name = "postgres-metrics-app-v1"
+    operations = ("metric_write", "metric_read")
+
+
 class RedisCacheProvider(_RedisProvider):
     """Evidence adapter for cache operations performed against real Redis."""
 
@@ -634,7 +656,13 @@ def replay_l7(evidence: dict[str, Any], target: str, *, dsn: str = "") -> tuple[
         headers = resolve_headers(step.get("headers") or {}, resolver)
         url = str(step.get("url") or "")
         parsed = urlsplit(url)
-        full_url = target.rstrip("/") + (parsed.path or "/") if parsed.scheme else target.rstrip("/") + url
+        if parsed.scheme:
+            path = parsed.path or "/"
+            if parsed.query:
+                path += "?" + parsed.query
+            full_url = target.rstrip("/") + path
+        else:
+            full_url = target.rstrip("/") + "/" + url.lstrip("/")
         method = str(step.get("method") or "GET").upper()
         kwargs: dict[str, Any] = {"headers": headers, "timeout": 15}
         if step.get("body") is not None:

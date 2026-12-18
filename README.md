@@ -64,11 +64,40 @@ production identity provider:
 
 ```bash
 pip install -e '.[server]'
-MIZAN_SERVER_USERS='alice=change-me' python -m mizan.server --port 8000
+MIZAN_SERVER_USERS='alice=change-me' \
+MIZAN_SCAN_TOKENS='{"alice":"<target-alice-token>","bob":"<target-bob-token>"}' \
+python -m mizan.server --port 8000
 ```
 
-Scan targets are restricted by `MIZAN_ALLOWED_TARGETS` (loopback by default);
-widen that list only deliberately, for targets you own.
+The server runs a background scan worker by default (`--no-worker` or
+`MIZAN_SERVER_WORKER=0` disables it). `POST /scans` queues a scan of `target`
+(a base URL, or the OpenAPI document URL itself); the worker fetches the
+document, learns normal traffic through the recording proxy, attacks the
+learned laws, stores the findings and writes the proof bundles under
+`bundle_root/<scan_id>/`. `MIZAN_SCAN_TOKENS` holds the target application's
+bearer tokens and is read from the environment only - it is never stored in
+the control-plane database. Without configured identities a scan fails with an
+explicit error instead of reporting an empty result. Scan status moves through
+`queued`, `running` and `completed`, `failed` or `cancelled`;
+`POST /scans/{id}/cancel` cancels a scan that has not started yet. When
+embedding the app, pass `create_app(..., worker=True, scan_tokens=...)`.
+
+Scan targets are restricted by `MIZAN_ALLOWED_TARGETS` (loopback by default)
+and optionally `MIZAN_ALLOWED_TARGET_PORTS`; widen those lists only
+deliberately, for targets you own.
+
+Authentication options for the control plane:
+
+| Setting | Purpose |
+|---|---|
+| `MIZAN_SERVER_USERS` | Seed users, e.g. `alice=secret,root=secret:admin` |
+| `MIZAN_SERVER_TOKEN_TTL` | Lifetime in seconds for seeded/rotated tokens (`0` = no expiry) |
+| `MIZAN_SERVER_JWT_SECRET` | Optional HS256 secret for externally issued bearer JWTs (`exp`/`nbf` checked) |
+| `MIZAN_SCAN_RATE_LIMIT` | Per-user scan submissions per minute for `mizan.server` (default `60`, `0` disables) |
+
+Admins can rotate or revoke a user's token:
+`POST /users/{id}/rotate` (returns the new token once) and
+`POST /users/{id}/revoke`. Only token hashes are stored in the database.
 
 If an optional feature stops with its install command in the error — for
 example `pip install 'mizan[server]'` or the PostgreSQL `'.[postgres]'`
@@ -79,10 +108,15 @@ message — install that extra; the base install omits it on purpose.
 ```bash
 pip install -e '.[dev]'
 python -m pytest -q                      # full suite (PostgreSQL via pgserver)
+python -m pytest -q -n auto -m "not postgres_integration and not redis_integration"  # fast unit suite
 mizan demo --out mizan-proofs            # learn, attack, write proof bundles
 mizan replay mizan-proofs --target http://127.0.0.1:8000
 mizan regress mizan-proofs/L4-... --out tests/
 ```
+
+The fast unit suite with coverage (`pytest --cov=mizan --cov-report=term-missing`)
+currently measures above 60% on the non-integration tests; CI enforces that
+floor, and `mypy` checks `core.py`, `identity.py` and `tokens.py`.
 
 PostgreSQL example: `mizan twin --backend postgres --allow-disposable --schema
 pgstore --spec openapi.json --relationship-contract contract.json --token
@@ -244,8 +278,9 @@ when the suite is skipped or when a variant reports a law it should not.
 
 Testing somebody else's application is what exposed six real defects in the
 engine - among them a false positive on every successful request, and a blind
-spot against applications that do not use JWTs. See
-`reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md`.
+spot against applications that do not use JWTs. The historical validation
+record is `reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md`; the current release
+record is `RELEASE_NOTES_1.0.0.md`.
 
 ---
 
@@ -693,16 +728,17 @@ Law capability matrix (honest reporting; missing evidence is never clean):
 | L2 | SUPPORTED | SUPPORTED | confirmed ownership evidence required |
 | L3 | SUPPORTED | SUPPORTED | confirmed transaction-local attribution required |
 | L4 (field-based) | SUPPORTED | SUPPORTED | trusted protected-field policy + persisted mutation (`MIZAN_V1_CAPABILITY_MATRIX.md`) |
-| L5 | SUPPORTED | PARTIAL | POST-only race probe, executed on an isolated worker |
-| L6 (bounds + single-use) | SUPPORTED | SUPPORTED | explicit scoped invariants verified from database state |
+| L4 (relationship grants) | SUPPORTED | PARTIAL | declared grant table + live rows; PostgreSQL shares the engine path (`tests/test_l4_relationship.py`) |
+| L5 | SUPPORTED | PARTIAL | race probe (POST, plus PUT/PATCH/DELETE for one-shot paths), executed on an isolated worker |
+| L6 (bounds + single-use) | SUPPORTED | SUPPORTED | explicit scoped invariants verified from database state (per-principal and declared global bounds) |
 | L7 cache | SUPPORTED | SUPPORTED | PostgreSQL-backed cache evidence provider, and Redis fixture via `.[redis]` |
 | L7 queue | SUPPORTED | SUPPORTED | PostgreSQL-backed queue evidence provider, and Redis fixture via `.[redis]` (queue visibility/read semantics) |
-| L7 logs / metrics | UNSUPPORTED | UNSUPPORTED | deferred from v1 |
+| L7 logs / metrics | UNSUPPORTED | PARTIAL | PostgreSQL provider-level support in `l7_events` (`PostgresLogsProvider`/`PostgresMetricsProvider`); no dedicated fixture application yet |
 
 `mizan replay` re-executes the recorded producer/consumer HTTP sequence against
 the target and recomputes the result; generated L7 regressions verify the same
 application flow. Evidence comes from operations the application performed, not
-from Mīzān-created artifacts. See `PHASE_IX_L7_PROVIDER_ARCHITECTURE.md` and
+from Mīzān-created artifacts. See `docs/reports/PHASE_IX_L7_PROVIDER_ARCHITECTURE.md` and
 `MIZAN_V1_SCOPE.md`.
 
 `SUPPORTED` for PostgreSQL L4/L6 means a declared invariant is exercised and its
@@ -710,6 +746,11 @@ violation is confirmed from persisted database evidence (see
 `tests/test_pg_l4_l6.py`). It does not mean every possible authority field or
 bound is covered: the declaration must name the field or invariant, its source
 and its confidence. A field name alone is never evidence.
+
+The 1.0.0 extensions follow the same evidence rule: relationship grants and
+global bounds are integration-tested on SQLite and use the shared engine path
+on PostgreSQL; L7 logs/metrics are PostgreSQL provider-level support only and
+the generic backend reports them unsupported.
 
 The command prints a machine-readable `postgres backend status` line. Its
 `laws_executed` field is derived from recorded probe executions, never from a

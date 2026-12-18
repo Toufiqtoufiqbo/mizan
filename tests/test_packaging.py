@@ -70,9 +70,24 @@ def test_documented_and_code_referenced_extras_exist() -> None:
 
 
 def test_version_matches_the_documented_release_history() -> None:
-    # reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md is the actual release record.
+    # reports/MIZAN_0.2.2_EXTERNAL_VALIDATION.md is the historical external
+    # validation record; RELEASE_NOTES_1.0.0.md is the current release record.
     assert (ROOT / "reports" / "MIZAN_0.2.2_EXTERNAL_VALIDATION.md").exists()
-    assert _project()["project"]["version"] == "0.2.2"
+    assert (ROOT / "RELEASE_NOTES_1.0.0.md").exists()
+    assert _project()["project"]["version"] == "1.0.0"
+
+
+def test_runtime_version_matches_the_package_metadata() -> None:
+    """``mizan.__version__`` and the built distribution must never disagree."""
+    import mizan
+
+    assert mizan.__version__ == _project()["project"]["version"]
+
+
+def test_the_package_ships_a_typed_marker() -> None:
+    assert (ROOT / "src" / "mizan" / "py.typed").exists()
+    package_data = _project()["tool"]["setuptools"]["package-data"]
+    assert "py.typed" in package_data["mizan"]
 
 
 def test_missing_driver_produces_an_actionable_error(monkeypatch: pytest.MonkeyPatch) -> None:

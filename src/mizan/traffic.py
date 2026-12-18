@@ -228,8 +228,9 @@ def infer_resource(
         after = placeholders[-1] + 1
         if after < len(segments):
             resource_type = segments[after]
-        elif placeholders[0] > 0:
-            resource_type = segments[placeholders[0] - 1]
+        elif placeholders[-1] > 0:
+            # `/scans/{id}/findings/{id}` is a finding, not a scan.
+            resource_type = segments[placeholders[-1] - 1]
     else:
         resource_type = segments[-1] if segments else None
         # `/users/me` describes the `users` collection, not a `me` resource.

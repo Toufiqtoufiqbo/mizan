@@ -37,7 +37,7 @@ from mizan.regression import Attack, attack_succeeds, build_attack, render_test
 from mizan.taint import Ledger, PostgresLogParser, TaintAnalyzer, WriteEvent
 from mizan.traffic import TrafficLog, TrafficRecord
 
-__version__ = "0.2.0"
+__version__ = "1.0.0"
 
 __all__ = [
     "LAWS",

@@ -11,12 +11,20 @@ Impact: possible resource contention under parallel load; ownership and
 destructive-drop safeguards were not changed. Reproduce with concurrent
 benchmark + full suite; do not mask with retries. PR #15 also documented 6
 transient failures in a PostgreSQL-heavy batch under load that passed on a
-clean rerun (see `PR15_REDIS_SAFETY_REPORT.md` §11).
+clean rerun (see `docs/reports/PR15_REDIS_SAFETY_REPORT.md` §11).
 
-## P1 — L5 PostgreSQL scope
+## P2 — L5 race heuristic scope
 
-POST-only race probe. PUT/PATCH/DELETE race support is not implemented and is
-documented as unsupported rather than claimed.
+Concurrent probes cover POST (a one-shot-looking path or a body carrying a
+state field) and PUT/PATCH/DELETE only when the operation path looks
+single-use; idempotent updates are deliberately not flagged. The generic
+engine implements this for both SQLite and PostgreSQL runs.
+
+## P2 — L6 bounded inputs
+
+Cardinality invariants declared in the relationship contract support both
+`principal` and `global` scope (the global bound counts every row in the
+table). OpenAPI `maxItems` semantics are still deferred.
 
 ## P1 — L7 fixture backend scope
 
@@ -32,17 +40,58 @@ deletion command is used, and missing ownership metadata fails closed (403).
 
 ## P2 — L7 additional categories
 
-Logs, metrics and background-job providers are deferred from v1.
+`PostgresLogsProvider` and `PostgresMetricsProvider` observe application-owned
+`log_write`/`log_read` and `metric_write`/`metric_read` events in the same
+`l7_events` table as cache/queue. They are provider-level support: there is no
+dedicated logs/metrics fixture application yet. Background-job providers remain
+deferred.
 
 ## P2 — L4 relationship-based authority
 
-Grant tables and tenant membership relationships are deferred; v1 covers
-declared scalar protected fields only.
-
-## P2 — L6 global quotas and bounded inputs
-
-Global quota analysis and `maxItems` semantics are deferred.
+Protected fields can declare a relationship grant table
+(`authority.fields[].relationship = {table, resource_fk, principal_fk}`). The
+table and columns are validated against the database schema, and live rows are
+checked at probe time: a row matching the target resource and the actor
+authorizes the write (`ALLOWED_BY_GRANT`); any other actor is still a finding.
+Tenant membership is supported through the same declaration when the
+membership table follows this shape.
 
 ## P2 — Distributed parallel scanning
 
 Current parallel mode is replicated worker isolation, not partitioned scanning.
+
+## Resolved in the quality-hardening pass (v1.0.0)
+
+The following defects were fixed with regression tests; they are listed here so
+the debt file keeps an accurate history:
+
+- Control plane: unique scan/finding IDs, explicit atomic SQLite transactions,
+  request-body and evidence size limits, validation of the `spec` URL, token
+  rotation on restart, default-port handling and safe bundle JSON errors.
+- Recording proxy: origin-form targets only, chunked request bodies, no
+  redirect following, environment proxies ignored and body size limits.
+- WSGI recorder no longer exhausts the wrapped application's request or
+  response streams.
+- Twin: failed starts stop their child process; reused workspaces no longer
+  restore stale snapshots; partially started worker pools are cleaned up.
+- Engine/search: non-object L7 payloads, malformed OpenAPI documents, L4/L3
+  record selection, cardinality scope precedence, visible budget exhaustion in
+  race probes, single-use matching against the URL path only, and depth-limited
+  guided search with correct best-sequence selection.
+- Learning samples `enum` values and merges path-level OpenAPI parameters.
+- Postgres log parser only reads the application name from the log prefix
+  (SQL literals can no longer spoof a principal).
+- Identity decoding tolerates deeply nested JSON; normalized token names fail
+  closed on collisions; nested resources take the nearest collection name;
+  composite/partial unique indexes are not treated as row identities.
+- Regression generation escapes untrusted bundle text, keeps HTTP method/body
+  for L5, keeps query strings, marks unverifiable L3/L7 attacks unsupported,
+  and the CLI no longer reports unsupported or malformed bundles as fixed.
+- `ProofBundle.verify` rewrites URLs to an explicit target; SARIF export skips
+  malformed bundles without crashing; explicit validation workspaces and
+  parallel pool directories are no longer leaked.
+- Control plane authentication: seeded tokens can expire, admins can rotate or
+  revoke tokens, HS256 signed JWTs are optional, and scan submissions are rate
+  limited per user.
+- L1 eligible counts and the probe share one principal guard; L4 relationship
+  grants and L7 logs/metrics providers are implemented as described above.

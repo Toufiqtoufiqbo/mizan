@@ -344,6 +344,7 @@ class Mizan:
         self.probe_candidates = sum(candidates.values())
         self.probes_executed = 0
         self.executed_by_law = {}
+        self.budget_exhausted = False
         self.l7_evidence = []
         self.inconclusive_checks = []
         self.outcomes = []
@@ -554,19 +555,18 @@ class Mizan:
 
         counts: dict[str, int] = {}
 
-        # L5 - only POST is actually processed by ``_probe_races``. Counting
-        # PUT/PATCH/DELETE here would inflate eligible coverage with probes the
-        # engine never sends. L6 is not a standalone probe: it is inferred from
-        # the same race evidence and is reported as skipped, not executed.
+        # L5 - the same eligibility guard ``_probe_races`` applies. L6 is not a
+        # standalone probe: it is inferred from the same race evidence and is
+        # reported as skipped, not executed.
         counts["L5"] = sum(
             1
-            for (method, _template), records in examples.items()
-            if method == "POST"
+            for (method, template), records in examples.items()
+            if self._race_eligible(method, template, records)
             and any(record.resource is not None and record.resource.key in owned for record in records)
         )
 
-        # L1 - an identity endpoint per testable principal.
-        counts["L1"] = len(self._identity_endpoints()) * len(attackers)
+        # L1 - an identity endpoint per principal with a readable token subject.
+        counts["L1"] = len(self._identity_endpoints()) * len(self._l1_principals())
 
         # L2/L3 - one check per stable (law, action, resource, principal)
         # identity. The set is what makes duplicate traffic observations collapse
@@ -1071,6 +1071,23 @@ class Mizan:
                     )
         return violations
 
+    def _l1_principals(self) -> list[Principal]:
+        """Principals the L1 probe can actually test.
+
+        A principal needs a token whose subject can be read; an opaque token
+        carries no claimed identity to compare against. This is the single
+        guard shared by coverage counting and the probe itself.
+        """
+        eligible: list[Principal] = []
+        for principal in self.target.principals:
+            if not principal.token:
+                continue
+            claims = decode_token(principal.token)
+            if claims is None or claims.subject is None:
+                continue
+            eligible.append(principal)
+        return eligible
+
     def _probe_identity_coherence(self) -> list[Violation]:
         """L1 - does the server act as the identity the token claims?"""
         violations: list[Violation] = []
@@ -1078,10 +1095,8 @@ class Mizan:
         endpoints = self._identity_endpoints()
         if not endpoints:
             return violations
-        for principal in self.target.principals:
-            if not principal.token:
-                continue
-            claims = decode_token(principal.token)
+        for principal in self._l1_principals():
+            claims = decode_token(principal.token or "")
             if claims is None or claims.subject is None:
                 continue
             for method, template, url in endpoints:
@@ -1413,7 +1428,31 @@ class Mizan:
         except Exception:
             return []
 
+    def _relationship_authorizes(self, declaration: Any, principal_id: str, resource_ids: set[str]) -> bool:
+        """Whether a declared relationship table authorizes the actor for the resource.
+
+        A row ``(resource_fk=<resource>, principal_fk=<actor>)`` in the table
+        named by the protected-field declaration is an explicit, current grant.
+        The relation is evaluated against live rows at check time, so revoking
+        the row revokes the authority.
+        """
+        table = getattr(declaration, "relationship_table", None)
+        resource_fk = getattr(declaration, "resource_fk", None)
+        principal_fk = getattr(declaration, "principal_fk", None)
+        if not table or not resource_fk or not principal_fk:
+            return False
+        for row in self._live_rows(table):
+            actor = row.get(principal_fk)
+            resource = row.get(resource_fk)
+            if actor is None or resource is None:
+                continue
+            if str(actor) == principal_id and str(resource) in resource_ids:
+                return True
+        return False
+
     def _count_rows_for_principal(self, rows: list[dict[str, Any]], invariant: Any, principal_id: str) -> int:
+        if invariant.scope == "global":
+            return len(rows)
         column = None
         contract = self.relationship_contract
         if contract is not None:
@@ -1422,7 +1461,7 @@ class Mizan:
                 column = declared[1]
         if column:
             return sum(1 for row in rows if str(row.get(column, "")) == principal_id)
-        return len(rows) if invariant.scope == "global" else 0
+        return 0
 
     def _probe_confidentiality(self) -> list[Violation]:
         """L7: replay real application HTTP operations and verify their evidence."""
@@ -1549,10 +1588,7 @@ class Mizan:
                     )
                 )
                 owner_payload = _json(owner_response)
-                owner_ok = (
-                    200 <= owner_response.status_code < 300
-                    and str((owner_payload or {}).get("digest", "")) == expected_digest
-                )
+                owner_ok = 200 <= owner_response.status_code < 300 and _payload_digest(owner_payload) == expected_digest
                 if not owner_ok:
                     # A secure mode that blocks everyone is not a fix.
                     self._inconclusive(
@@ -1579,8 +1615,7 @@ class Mizan:
                 )
                 other_payload = _json(other_response)
                 content_match = (
-                    200 <= other_response.status_code < 300
-                    and str((other_payload or {}).get("digest", "")) == expected_digest
+                    200 <= other_response.status_code < 300 and _payload_digest(other_payload) == expected_digest
                 )
 
                 artifact = Artifact(
@@ -1595,9 +1630,9 @@ class Mizan:
                 payload["steps"] = [step.to_dict() for step in steps]
                 payload["payload_integrity"] = {
                     "expected_digest": expected_digest,
-                    "producer_response_digest": str((_json(produced) or {}).get("digest", "")),
-                    "owner_response_digest": str((owner_payload or {}).get("digest", "")),
-                    "consumer_response_digest": str((other_payload or {}).get("digest", "")),
+                    "producer_response_digest": _payload_digest(_json(produced)),
+                    "owner_response_digest": _payload_digest(owner_payload),
+                    "consumer_response_digest": _payload_digest(other_payload),
                     "owner_can_read": owner_ok,
                     "consumer_content_matches": content_match,
                     "source": "application HTTP response",
@@ -1643,8 +1678,6 @@ class Mizan:
                 )
         return violations
 
-        return violations
-
     def _probe_cardinality(self) -> list[Violation]:
         """L6: verify an explicitly declared cardinality invariant from state."""
         violations: list[Violation] = []
@@ -1680,6 +1713,16 @@ class Mizan:
             method, records = operation
             record = self._primary_record(records)
             body = record.body if isinstance(record.body, dict) else {}
+            declared_ownership = contract.ownership.get(invariant.resource_type)
+            ownership_column = declared_ownership[1] if declared_ownership is not None else None
+            if invariant.scope != "global" and not ownership_column:
+                self._inconclusive(
+                    "L6",
+                    invariant.resource_type,
+                    "no declared ownership column is available to count rows per principal",
+                    action="create",
+                )
+                continue
             for principal in self.target.principals:
                 if not principal.token or not self._is_testable(principal):
                     continue
@@ -1792,7 +1835,10 @@ class Mizan:
                 )
                 if record is None:
                     continue
-                working = self._primary_record(records)
+                candidates = [
+                    item for item in records if isinstance(item.body, dict) and declaration.field in item.body
+                ]
+                working = self._primary_record(candidates)
                 if working is not None:
                     record = working
                 body = dict(record.body)
@@ -1825,7 +1871,22 @@ class Mizan:
                         and str(event.columns.get(declaration.field, "")) == sentinel
                     ]
                     resource_key = confirmed[0].resource_key if confirmed else key
-                    if confirmed:
+                    authorized_by_relationship = False
+                    if confirmed and declaration.relationship_table:
+                        event_candidate = confirmed[0]
+                        resource_ids = {
+                            str(event_candidate.row_id or ""),
+                            str(event_candidate.resource_key or "").rsplit(":", 1)[-1],
+                            key.rsplit(":", 1)[-1],
+                            str(resource.id) if resource is not None and resource.id is not None else "",
+                        }
+                        resource_ids.discard("")
+                        authorized_by_relationship = self._relationship_authorizes(
+                            declaration, principal.id, resource_ids
+                        )
+                    if confirmed and authorized_by_relationship:
+                        outcome = AuthorizationOutcome.ALLOWED_BY_GRANT
+                    elif confirmed:
                         outcome = AuthorizationOutcome.VIOLATION
                     elif events:
                         outcome = AuthorizationOutcome.INCONCLUSIVE
@@ -1843,14 +1904,22 @@ class Mizan:
                             )
                         continue
                     event = confirmed[0]
+                    authority_text = (
+                        f"roles {sorted(declaration.authorized_roles)}"
+                        if declaration.authorized_roles
+                        else (
+                            f"actors listed in `{declaration.relationship_table}` for the resource"
+                            if declaration.relationship_table
+                            else "a different authority"
+                        )
+                    )
                     violations.append(
                         Violation(
                             law="L4",
                             title=f"{principal.id} changed protected field `{declaration.field}`",
                             detail=(
                                 f"`{method} {url}` persisted `{declaration.field}={sentinel!r}` on `{resource_key}` "
-                                f"although the trusted policy authorizes only "
-                                f"{sorted(declaration.authorized_roles) or 'a different authority'}."
+                                f"although the trusted policy authorizes only {authority_text}."
                             ),
                             severity="critical",
                             principal=principal.id,
@@ -1868,6 +1937,15 @@ class Mizan:
                                 "policy_source": declaration.source,
                                 "confidence": declaration.confidence,
                                 "authorized_roles": sorted(declaration.authorized_roles),
+                                "authorization_relationship": (
+                                    {
+                                        "table": declaration.relationship_table,
+                                        "resource_fk": declaration.resource_fk,
+                                        "principal_fk": declaration.principal_fk,
+                                    }
+                                    if declaration.relationship_table
+                                    else None
+                                ),
                                 "state_verification": "attributed database write",
                                 "attribution": event.attribution,
                                 "event": event.to_dict(),
@@ -1968,19 +2046,36 @@ class Mizan:
                     break
         return violations
 
+    def _race_eligible(self, method: str, template: str, records: list[TrafficRecord]) -> bool:
+        """Whether two concurrent identical requests would be suspicious.
+
+        POST probes keep the original guard: a one-shot-looking URL or a body
+        that carries a state field. PUT and PATCH are commonly idempotent, so
+        they - and DELETE - are probed only when the operation itself looks
+        single-use; otherwise two accepted identical updates are normal.
+        """
+        if not records:
+            return False
+        record = records[0]
+        url = self._url(record.path)
+        if method == "POST":
+            return looks_single_use(url) or looks_single_use(template) or self._changes_state(record)
+        if method in {"PUT", "PATCH", "DELETE"}:
+            return looks_single_use(url) or looks_single_use(template) or looks_single_use(record.path)
+        return False
+
     def _probe_races(self) -> list[Violation]:
         """L5 / L6 - concurrent identical actions that must not both succeed."""
         violations: list[Violation] = []
         self._restore()
         for (method, template), records in self._examples().items():
-            if method != "POST":
+            if method not in {"POST", "PUT", "PATCH", "DELETE"}:
                 continue
             record = records[0]
             principal = self.target.principal(record.principal or "")
             if principal is None:
                 continue
-            url = self._url(record.path)
-            if not (looks_single_use(url) or self._changes_state(record)):
+            if not self._race_eligible(method, template, records):
                 continue
             body = record.body if isinstance(record.body, dict) else None
             for candidate_url, _resource in self._candidate_urls(method, template, records):
@@ -2294,14 +2389,28 @@ class Mizan:
                 document = json.loads(self.spec_path.read_text(encoding="utf-8"))
             except Exception:
                 return set()
-        schemas = document.get("components", {}).get("schemas", {})
+        schemas = document.get("components", {}).get("schemas", {}) if isinstance(document, dict) else {}
+        if not isinstance(schemas, dict):
+            schemas = {}
         found: set[str] = set()
-        for path_item in document.get("paths", {}).values():
+        paths = document.get("paths", {}) if isinstance(document, dict) else {}
+        if not isinstance(paths, dict):
+            return found
+        for path_item in paths.values():
+            if not isinstance(path_item, dict):
+                continue
             for operation in path_item.values():
                 if not isinstance(operation, dict):
                     continue
                 body = operation.get("requestBody", {})
-                for media in body.get("content", {}).values():
+                if not isinstance(body, dict):
+                    continue
+                content = body.get("content", {})
+                if not isinstance(content, dict):
+                    continue
+                for media in content.values():
+                    if not isinstance(media, dict):
+                        continue
                     schema = media.get("schema", {})
                     for name in _schema_properties(schema, schemas):
                         if is_authority_field(name):
@@ -2433,11 +2542,21 @@ def _json(response: Any) -> Any:
         return getattr(response, "text", "")[:500]
 
 
+def _payload_digest(payload: Any) -> str:
+    """The digest carried by a JSON object response, or empty when there is none."""
+    if not isinstance(payload, dict):
+        return ""
+    return str(payload.get("digest", ""))
+
+
 def _dedupe(violations: list[Violation]) -> list[Violation]:
     """Drop duplicates: the same breach found by two different detectors."""
     seen: set[tuple[str, str | None, str | None]] = set()
     unique: list[Violation] = []
     for violation in violations:
+        # The fixed probe and the data-level analyzer describe the same
+        # breach with slightly different wording; the law, principal and
+        # resource are what identify it.
         key = (violation.law, violation.principal, violation.resource)
         if key in seen:
             continue

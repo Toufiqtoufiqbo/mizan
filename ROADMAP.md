@@ -130,6 +130,26 @@ them a false positive on every successful request.
       structural
 - [x] **CI**: every mandatory stage fails when its suite is skipped
 
+## 1.0.0 (done - quality hardening)
+
+- [x] **Background scan worker**: queued control-plane scans run end-to-end
+      with a real lifecycle (`queued/running/completed/failed/cancelled`),
+      crash recovery, cancellation of queued scans and `/metrics`
+- [x] **Control-plane auth lifecycle**: token expiry, admin rotation and
+      revocation, optional HS256 JWT authentication and per-user scan rate
+      limiting
+- [x] **L5 race methods**: PUT/PATCH/DELETE supported for single-use
+      operations (idempotent updates are not flagged)
+- [x] **L4 relationship authority**: protected fields can declare a grant
+      table whose live rows authorize the matching actor
+- [x] **L6 global bounds**: contract-declared global bounds count rows across
+      every principal
+- [x] **L7 logs & metrics providers**: PostgreSQL application-event providers
+      for `log_*` and `metric_*` operations (provider-level support)
+- [x] **Quality tooling**: reports archived under `docs/reports/`, coverage
+      and xdist in the dev extra, mypy gate on the core identity/token modules,
+      `CHANGELOG.md`
+
 ## Next (v0.4 - the second user)
 
 - [ ] **A second, external user**: the self-scan proves the tool works on us;
@@ -141,10 +161,8 @@ them a false positive on every successful request.
       parties can add cases
 ## Later (v0.3 - the rest of the laws)
 
-- [ ] **L7 logs & metrics** - path confidentiality for logs and metrics
-      (cache and queue are already supported in v1; logs/metrics/background
-      jobs remain deferred, see `MIZAN_V1_SCOPE.md`)
-- [ ] **L6** - full cardinality coverage (single-use tokens, bounded counters)
+- [ ] **L6** - OpenAPI `maxItems` input bounds and remaining bounded-counter
+      cases (per-principal, global and single-use scopes shipped in 1.0.0)
 - [ ] **Process mining** - derive the state machine from event logs and report
       workflow violations (shipping before payment, approving twice, ...)
 - [ ] **Authorization matrix** - subject x resource x action, mined from traces

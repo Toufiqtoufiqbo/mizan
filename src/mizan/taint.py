@@ -201,12 +201,16 @@ class PostgresLogParser:
             line = line.strip()
             if not line:
                 continue
-            app_match = self._app_pattern.search(line)
-            app_name = app_match.group("app") if app_match else None
-            principal = self.principal_from_app(app_name)
             statement = _STATEMENT.search(line)
             if statement is None:
                 continue
+            # The application name lives in the log prefix, never in the SQL
+            # text: a client could otherwise write `mizan:<name>` into a
+            # string literal and spoof who made the change.
+            prefix = line[: statement.start()]
+            app_match = self._app_pattern.search(prefix)
+            app_name = app_match.group("app") if app_match else None
+            principal = self.principal_from_app(app_name)
             sql = statement.group("sql").strip().rstrip(";")
             event = self._parse_sql(sql, principal, request_id=f"pg-{index}")
             if event is not None:

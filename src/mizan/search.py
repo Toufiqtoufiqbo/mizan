@@ -27,7 +27,7 @@ import random
 from dataclasses import dataclass, field
 from typing import Any
 
-from mizan.core import Step, Violation
+from mizan.core import RequestBudgetExhausted, Step, Violation
 from mizan.races import looks_single_use
 from mizan.tokens import mask_authorization
 
@@ -42,6 +42,12 @@ SEVERITY_WEIGHT: dict[str, float] = {
     "L6": 2.5,
     "L7": 1.5,
 }
+
+
+def _violation_key(violation: Violation) -> tuple[str, str | None, str | None]:
+    # Same identity as the engine's dedupe: probe and analyzer findings for
+    # one breach must count once.
+    return (violation.law, violation.principal, violation.resource)
 
 
 @dataclass(frozen=True)
@@ -83,6 +89,8 @@ class Node:
     untried: list[Action] = field(default_factory=list)
     visits: int = 0
     value: float = 0.0
+    #: The gain this single action produced when it was executed.
+    immediate_gain: float = 0.0
 
     def best_child(self, exploration: float) -> Node | None:
         """The child with the best UCT score."""
@@ -239,7 +247,7 @@ class GuidedSearch:
             )
             identifiers.extend(identifier for identifier in self._discovered_ids if identifier not in identifiers)
         paths = [template.replace("{id}", identifier) for identifier in identifiers]
-        if record_path and record_path not in paths:
+        if not own_only and record_path and record_path not in paths:
             paths.append(record_path)
         return list(dict.fromkeys(paths))
 
@@ -271,7 +279,7 @@ class GuidedSearch:
 
         That is where a one-shot action must reject the second request.
         """
-        if method not in {"POST", "PUT", "PATCH"}:
+        if method not in {"POST", "PUT", "PATCH", "DELETE"}:
             return []
         variants: list[Action] = []
         for path in self._paths_for(template, record_path, principal, own_only=True):
@@ -328,15 +336,6 @@ class GuidedSearch:
             node = self._select(root)
             if node is None:
                 break
-            if not node.untried:
-                node.untried = self._untried_for(node)
-                if not node.untried:
-                    # Nothing new here: go back to the parent.
-                    parent = node.parent
-                    if parent is None:
-                        break
-                    parent.untried = parent.untried or self._untried_for(parent)
-                    continue
             action = self._next_action(node)
             if action is None:
                 break
@@ -346,7 +345,7 @@ class GuidedSearch:
                 self._since_finding = 0
             else:
                 self._since_finding += 1
-            child = Node(action=action, parent=node)
+            child = Node(action=action, parent=node, immediate_gain=gain)
             node.children.append(child)
             self._backpropagate(child, gain)
             if self.patience and self.requests >= self.min_actions and self._since_finding >= self.patience:
@@ -363,6 +362,8 @@ class GuidedSearch:
 
     def _untried_for(self, node: Node) -> list[Action]:
         """The actions that are still worth trying in this node."""
+        if len(node.path()) >= self.depth:
+            return []
         tried = {action.key for action in self._tried(node)}
         candidates = self.expand(node, node.path())
         return [action for action in candidates if action.key not in tried]
@@ -379,16 +380,22 @@ class GuidedSearch:
         return actions
 
     def _select(self, root: Node) -> Node | None:
-        """Walk down the tree while the UCT rule prefers a visited child."""
+        """Walk down the tree while the UCT rule prefers a visited child.
+
+        ``depth`` is the maximum number of actions in a sequence: a node at
+        the depth limit is never expanded. Returns ``None`` when no node with
+        untried actions remains within the depth limit.
+        """
         node = root
-        while len(node.path()) < self.depth:
+        while True:
+            if len(node.path()) >= self.depth:
+                return None
             if node.untried:
                 return node
             child = node.best_child(self.exploration)
             if child is None:
-                return node
+                return None
             node = child
-        return node
 
     def _priority(self, action: Action) -> int:
         """How promising an action looks, judged by the learned policy.
@@ -481,6 +488,8 @@ class GuidedSearch:
             response, violations, identifiers = self.engine.evaluate_action(
                 action.principal, action.method, action.path, action.body
             )
+        except RequestBudgetExhausted:
+            raise
         except Exception:
             # A request that could not be completed tells us nothing; it must
             # not abort the search.
@@ -491,7 +500,7 @@ class GuidedSearch:
         gain = 0.0
         fresh: list[Violation] = []
         for violation in violations:
-            key = (violation.law, violation.principal, violation.resource)
+            key = _violation_key(violation)
             if key in self._seen_violations:
                 continue
             self._seen_violations.add(key)
@@ -513,12 +522,13 @@ class GuidedSearch:
             return 0.0, []
         session = self.engine.target.session_for(principal)
         url = self.engine._url(action.path)
+        json_body = action.body if action.method not in {"GET", "HEAD", "DELETE"} else None
 
         def call():
             return session.request(
                 action.method,
                 url,
-                json=action.body if action.body is not None else {},
+                json=json_body,
                 timeout=self.engine.target.timeout,
             )
 
@@ -563,7 +573,7 @@ class GuidedSearch:
                 note="second, concurrent - it should have been rejected",
             ),
         ]
-        key = (violation.law, violation.principal, violation.resource)
+        key = _violation_key(violation)
         if key in self._seen_violations:
             return 0.0, []
         self._seen_violations.add(key)
@@ -579,14 +589,24 @@ class GuidedSearch:
             current = current.parent
 
     def _best_node(self) -> Node | None:
+        """The action that caused the largest breach on its own.
+
+        Ancestors accumulate the gain of their descendants, so picking the
+        highest total value would return the step before the breach. Picking
+        the highest immediate gain (ties go to the deeper path) returns the
+        sequence that actually ends in the violating action. With no breach,
+        there is no sequence to report.
+        """
         best: Node | None = None
-        best_value = -math.inf
+        best_key: tuple[float, int] = (0.0, -1)
         stack = [self._root]
         while stack:
             node = stack.pop()
-            if node.action is not None and node.value > best_value:
-                best_value = node.value
-                best = node
+            if node.action is not None and node.immediate_gain > 0:
+                key = (node.immediate_gain, len(node.path()))
+                if key > best_key:
+                    best_key = key
+                    best = node
             stack.extend(node.children)
         return best
 

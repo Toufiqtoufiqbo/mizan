@@ -111,3 +111,64 @@ def test_a_forwarding_header_never_proves_trust(tmp_path: Path) -> None:
 class _Empty:
     def read(self, size: int = 0) -> bytes:
         return b""
+
+
+def test_the_wrapped_app_still_receives_the_request_body(tmp_path: Path) -> None:
+    """Reading the body for the log must not empty the application's stream."""
+    import io
+
+    seen: list[bytes] = []
+
+    def echo(environ, start_response):
+        seen.append(environ["wsgi.input"].read())
+        payload = json.dumps({"id": "o1", "owner_id": "alice"}).encode("utf-8")
+        start_response("200 OK", [("Content-Type", "application/json")])
+        return [payload]
+
+    path = tmp_path / "traffic.jsonl"
+    recorder = Recorder(echo, path)
+    raw = b'{"a": "xyz"}'
+    environ = {
+        "REQUEST_METHOD": "POST",
+        "PATH_INFO": "/orders",
+        "CONTENT_LENGTH": str(len(raw)),
+        "wsgi.input": io.BytesIO(raw),
+        "REMOTE_ADDR": "127.0.0.1",
+    }
+    recorder(environ, lambda *args, **kwargs: None)
+    assert seen == [raw]
+    record = TrafficLog.load(path).records[0]
+    assert record.body == {"a": "xyz"}
+
+
+def test_a_generator_response_is_returned_complete(tmp_path: Path) -> None:
+    """A one-shot response iterator must be replayed, not exhausted."""
+    payload = json.dumps({"id": "o2", "owner_id": "bob"}).encode("utf-8")
+    closed: list[bool] = []
+
+    class _Streaming:
+        def __iter__(self):
+            yield payload[:10]
+            yield payload[10:]
+
+        def close(self) -> None:
+            closed.append(True)
+
+    def streaming(environ, start_response):
+        start_response("200 OK", [("Content-Type", "application/json")])
+        return _Streaming()
+
+    path = tmp_path / "traffic.jsonl"
+    recorder = Recorder(streaming, path)
+    environ = {
+        "REQUEST_METHOD": "GET",
+        "PATH_INFO": "/orders/o2",
+        "CONTENT_LENGTH": "0",
+        "wsgi.input": _Empty(),
+    }
+    chunks = recorder(environ, lambda *args, **kwargs: None)
+    assert b"".join(chunks) == payload
+    assert closed == [True]
+    record = TrafficLog.load(path).records[0]
+    assert record.response == {"id": "o2", "owner_id": "bob"}
+    assert record.resource_owner == "bob"

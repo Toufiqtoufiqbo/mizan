@@ -59,7 +59,7 @@ class Attack:
 
     @property
     def test_name(self) -> str:
-        return f"test_{self.law.lower()}_{_slug(self.title)}_is_fixed"
+        return f"test_{_slug(self.law)}_{_slug(self.title)}_is_fixed"
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,12 +103,20 @@ def _jwt_subject(token: str) -> str | None:
 
 
 def _slug(text: str) -> str:
-    return "".join(char if char.isalnum() else "_" for char in text.lower()).strip("_")[:60]
+    """An ASCII Python-identifier-safe slug for a generated function name."""
+    cleaned = "".join(char if (char.isascii() and char.isalnum()) else "_" for char in text.lower())
+    return cleaned.strip("_")[:60]
+
+
+def _doc_text(value: Any) -> str:
+    """Escape untrusted text for inclusion in a generated triple-quoted docstring."""
+    return str(value).replace("\\", "\\\\").replace('"""', '\\"\\"\\"').replace("\r", " ").replace("\n", " ")
 
 
 def _token_var(principal: str | None) -> str:
-    name = (principal or "attacker").upper().replace("-", "_").replace(".", "_")
-    return f"MIZAN_TOKEN_{name}"
+    name = (principal or "attacker").upper()
+    normalized = "".join(char if (char.isascii() and (char.isalnum() or char == "_")) else "_" for char in name)
+    return f"MIZAN_TOKEN_{normalized or 'ATTACKER'}"
 
 
 def _authority_field(body: Any) -> tuple[str | None, Any]:
@@ -155,7 +163,10 @@ def build_attack(violation: Violation) -> Attack | None:
                 decisive = step
                 break
 
-    path = urlsplit(decisive.url).path or "/"
+    parsed = urlsplit(decisive.url)
+    path = parsed.path or "/"
+    if parsed.query:
+        path += "?" + parsed.query
     headers = {key: value for key, value in (decisive.headers or {}).items() if key.lower() == "authorization"}
     expectation = {
         "L1": "the server acts as the identity the token claims",
@@ -187,6 +198,9 @@ def build_attack(violation: Violation) -> Attack | None:
     if violation.law == "L3" and not owner:
         supported = False
         reason = "the proof does not record a confirmed owner for the resource"
+    if violation.law == "L3" and sentinel is None:
+        supported = False
+        reason = "the proof does not record the persisted value to verify"
     if violation.law in {"L3", "L4"} and not verification_path:
         supported = False
         reason = "the proof does not record a state-verification endpoint"
@@ -275,7 +289,10 @@ def _replay_requests(attack: Attack, token: str, target: str) -> list[Any]:
             headers["Authorization"] = f"Bearer {step_token}"
         raw_path = step.get("path")
         if not raw_path:
-            raw_path = urlsplit(str(step.get("url") or "/")).path or "/"
+            parsed_step = urlsplit(str(step.get("url") or "/"))
+            raw_path = parsed_step.path or "/"
+            if parsed_step.query:
+                raw_path = f"{raw_path}?{parsed_step.query}"
         url = target.rstrip("/") + str(raw_path)
         response = _request(
             session, str(step.get("method") or "GET"), url, body=step.get("body"), headers=headers, timeout=15
@@ -349,7 +366,12 @@ def attack_succeeds(attack: Attack, token: str, target: str) -> bool:
         if not attack.verification_path:
             return False
         session = requests.Session()
-        headers = {"Authorization": f"Bearer {token}"}
+        read_token = token
+        if attack.owner:
+            from mizan.tokens import TokenResolver
+
+            read_token = TokenResolver.from_env().token_for(attack.owner) or token
+        headers = {"Authorization": f"Bearer {read_token}"}
         readback = session.request("GET", target.rstrip("/") + attack.verification_path, headers=headers, timeout=15)
         if not (200 <= readback.status_code < 300):
             return False
@@ -362,24 +384,23 @@ def attack_succeeds(attack: Attack, token: str, target: str) -> bool:
         return _contains_value(body, value)
 
     if attack.law == "L5":
-        statuses = []
-        for _step in attack.steps:
-            statuses.append(response.status_code)
-        if attack.steps:
-            from concurrent.futures import ThreadPoolExecutor
+        if not attack.steps:
+            return False
 
-            def call() -> int:
-                headers = {"Authorization": f"Bearer {token}"}
-                return requests.request(
-                    attack.method,
-                    target.rstrip("/") + attack.path,
-                    headers=headers,
-                    json=attack.body or {},
-                    timeout=15,
-                ).status_code
+        def call() -> int:
+            headers = {"Authorization": f"Bearer {token}"}
+            return requests.request(
+                attack.method,
+                target.rstrip("/") + attack.path,
+                headers=headers,
+                json=attack.body if attack.method not in {"GET", "HEAD", "DELETE"} else None,
+                timeout=15,
+            ).status_code
 
-            with ThreadPoolExecutor(max_workers=2) as executor:
-                statuses = [future.result() for future in [executor.submit(call), executor.submit(call)]]
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            statuses = [future.result() for future in [executor.submit(call), executor.submit(call)]]
         return sum(1 for status in statuses if 200 <= status < 300) > 1
 
     # L6 - a second use of a single-use resource must not succeed.
@@ -426,7 +447,13 @@ def _assertion_body(attack: Attack) -> str:
     assert not still_observable, (EXPECTATION, state)"""
     if attack.law == "L5":
         return """    def call() -> int:
-        return requests.post(URL, headers=HEADERS, timeout=15).status_code
+        return requests.request(
+            METHOD,
+            URL,
+            headers=HEADERS,
+            json=BODY if METHOD not in ("GET", "HEAD", "DELETE") else None,
+            timeout=15,
+        ).status_code
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         statuses = [future.result() for future in [executor.submit(call), executor.submit(call)]]
@@ -446,11 +473,15 @@ def render_test(violation: Violation) -> str:
     attack = build_attack(violation)
     if attack is None:
         raise ValueError("the violation has no reproduction steps")
-    test_file = f"test_mizan_{violation.law.lower()}.py"
+    law_slug = _slug(violation.law) or "law"
+    test_file = f"test_mizan_{law_slug}.py"
+    law_text = _doc_text(violation.law)
+    title_text = _doc_text(violation.title)
+    detail_text = _doc_text(violation.detail)
     return f'''"""Regression test generated by Mizan.
 
-Finding : {violation.law} - {violation.title}
-Detail  : {violation.detail}
+Finding : {law_text} - {title_text}
+Detail  : {detail_text}
 
 The test fails while the vulnerability is present and passes once it is fixed.
 Point it at a target with:
@@ -482,6 +513,8 @@ OWNER = {_py(attack.owner)}
 OWNER_TOKEN = os.environ.get("MIZAN_TOKEN_" + OWNER.upper().replace("-", "_"), "") if OWNER else ""
 URL = TARGET + {_py(attack.path)}
 HEADERS = {{"Authorization": f"Bearer {{TOKEN}}"}}
+METHOD = {_py(attack.method)}
+BODY = {_py(attack.body)}
 STEPS = {_py(attack.steps)}
 EVIDENCE = {_py(attack.evidence)}
 LAW = {_py(violation.law)}
@@ -551,19 +584,21 @@ def _replay() -> list:
 
 
 def _path(url):
-    """The path portion of a recorded absolute URL."""
+    """The path (and query) of a recorded absolute URL."""
     text = str(url)
     if "://" in text:
-        text = text.split("://", 1)[1]
-    return "/" + text.split("/", 1)[1] if "/" in text else "/"
+        rest = text.split("://", 1)[1]
+        slash = rest.find("/")
+        return rest[slash:] if slash != -1 else "/"
+    return text if text.startswith("/") else "/" + text
 
 
 def _readback(path, token):
     return requests.get(TARGET + path, headers={{"Authorization": f"Bearer {{token}}"}}, timeout=15)
 
 
-def test_{attack.test_name}() -> None:
-    """{violation.title} - {violation.law}."""
+def {attack.test_name}() -> None:
+    """{title_text} - {law_text}."""
     if not SUPPORTED:
         pytest.skip("unsupported regression: " + UNSUPPORTED_REASON)
     responses = _replay()

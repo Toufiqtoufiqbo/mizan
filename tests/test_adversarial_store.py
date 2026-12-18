@@ -32,7 +32,7 @@ CASES = {
 @pytest.mark.parametrize("variant,expected", sorted(CASES.items()))
 def test_adversarial_scenarios(variant: str, expected: tuple[Verdict, tuple[str, ...]]) -> None:
     verdict, laws = expected
-    result = scan_application(APP, variant=variant, budget=90)
+    result = scan_application(APP, variant=variant, budget=200)
     assert result.error is None, result.error
     assert result.setup_error is None, result.setup_error
     assert result.verdict is verdict, f"{variant}: {result.verdict.value}"
@@ -40,7 +40,7 @@ def test_adversarial_scenarios(variant: str, expected: tuple[Verdict, tuple[str,
 
 
 def test_an_undeclared_watcher_does_not_suppress_a_real_l2() -> None:
-    result = scan_application(APP, variant="read", budget=90)
+    result = scan_application(APP, variant="read", budget=200)
     assert "L2" in result.law_types
     assert result.ownership["by_state"]["CANDIDATE"] >= 1  # the watcher row stayed a candidate
     assert not result.ownership["inconclusive_checks"] or all(
@@ -53,7 +53,7 @@ def test_an_undeclared_watcher_does_not_suppress_a_real_l2() -> None:
 
 
 def test_a_declared_grant_explains_legitimate_access() -> None:
-    result = scan_application(APP, variant="grant", budget=90)
+    result = scan_application(APP, variant="grant", budget=200)
     assert result.finding_count == 0
     assert result.ownership["by_state"]["CONFIRMED"] > 0
     assert result.ownership["sources"].get("declared_grant", 0) >= 1
@@ -61,28 +61,28 @@ def test_a_declared_grant_explains_legitimate_access() -> None:
 
 def test_a_creator_column_never_becomes_a_grant() -> None:
     """The creator row is provenance: access through it stays a real finding."""
-    result = scan_application(APP, variant="creator_only", budget=90)
+    result = scan_application(APP, variant="creator_only", budget=200)
     assert result.law_types == ["L2"]
     assert result.ownership["sources"].get("declared_grant", 0) == 0
     assert any(finding["principal"] == "bob" and finding["law"] == "L2" for finding in result.findings)
 
 
 def test_an_observer_column_never_becomes_a_grant() -> None:
-    result = scan_application(APP, variant="observer_only", budget=90)
+    result = scan_application(APP, variant="observer_only", budget=200)
     assert result.law_types == ["L2"]
     assert result.ownership["sources"].get("declared_grant", 0) == 0
 
 
 def test_a_contract_naming_the_wrong_principal_fk_does_not_suppress_l2() -> None:
     """The declared creator column is not the column the application authorizes on."""
-    result = scan_application(APP, variant="declared_creator", budget=90)
+    result = scan_application(APP, variant="declared_creator", budget=200)
     assert result.law_types == ["L2"]
     for finding in result.findings:
         assert finding["principal"] == "bob"
 
 
 def test_provenance_only_ownership_is_inconclusive() -> None:
-    result = scan_application(APP, variant="provenance", budget=90)
+    result = scan_application(APP, variant="provenance", budget=200)
     assert result.finding_count == 0
     assert result.coverage.resources_discovered > 0
     assert result.coverage.resources_owned == 0
@@ -92,7 +92,7 @@ def test_provenance_only_ownership_is_inconclusive() -> None:
 
 
 def test_ambiguous_identity_evidence_is_not_promoted() -> None:
-    result = scan_application(APP, variant="ambiguous_identity", budget=90)
+    result = scan_application(APP, variant="ambiguous_identity", budget=200)
     assert result.finding_count == 0
     assert result.coverage.resources_owned == 0
     assert result.ownership["confirmed_ownership_edges"] == 0
@@ -100,7 +100,7 @@ def test_ambiguous_identity_evidence_is_not_promoted() -> None:
 
 
 def test_l3_reports_the_explicit_resource_mapping() -> None:
-    result = scan_application(APP, variant="write", budget=90)
+    result = scan_application(APP, variant="write", budget=200)
     findings = [finding for finding in result.findings if finding.get("law") == "L3"]
     assert findings
     for finding in findings:
@@ -114,7 +114,7 @@ def test_l3_reports_the_explicit_resource_mapping() -> None:
 def test_no_raw_token_enters_the_adversarial_findings() -> None:
     from mizan.tokens import principal_from_placeholder
 
-    result = scan_application(APP, variant="read", budget=90)
+    result = scan_application(APP, variant="read", budget=200)
     for finding in result.findings:
         for step in finding.get("steps", []):
             authorization = (step.get("headers") or {}).get("Authorization")
