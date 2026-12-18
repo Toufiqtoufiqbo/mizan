@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -68,34 +68,9 @@ from mizan.proof import ProofBundle
 from mizan.races import RaceOutcome, detect_race, looks_single_use, run_concurrently
 from mizan.regression import render_test as regression_render
 from mizan.taint import Ledger, TaintAnalyzer, WriteEvent
+from mizan.target import Target
 from mizan.tokens import mask_authorization
 from mizan.traffic import TrafficLog, TrafficRecord
-
-# --------------------------------------------------------------------------- #
-# Target description
-# --------------------------------------------------------------------------- #
-
-
-@dataclass
-class Target:
-    """Where to attack and with which identities."""
-
-    base_url: str
-    principals: list[Principal] = field(default_factory=list)
-    timeout: float = 20.0
-
-    def principal(self, principal_id: str) -> Principal | None:
-        for principal in self.principals:
-            if principal.id == principal_id:
-                return principal
-        return None
-
-    def session_for(self, principal: Principal) -> requests.Session:
-        session = requests.Session()
-        if principal.token:
-            session.headers["Authorization"] = f"Bearer {principal.token}"
-        return session
-
 
 # --------------------------------------------------------------------------- #
 # Engine

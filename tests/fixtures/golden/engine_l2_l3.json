@@ -1,0 +1,89 @@
+{
+  "coverage": {
+    "budget_exhausted": false,
+    "executed_laws": [
+      "L2"
+    ],
+    "identity_anchors_unresolved": 1,
+    "inconclusive_checks": 0,
+    "l7_categories": {
+      "cache": "unsupported",
+      "logs": "unsupported",
+      "metrics": "unsupported",
+      "queue": "unsupported"
+    },
+    "laws": {
+      "L1": {
+        "allowed_by_grant": 0,
+        "attempt_rate": 0.0,
+        "attempted": 0,
+        "decided": 0,
+        "eligible": 2,
+        "executed": 0,
+        "findings": 0,
+        "inconclusive": 0,
+        "pending": 2,
+        "resolution_rate": 0.0,
+        "resolved": 0,
+        "skipped": false,
+        "state": "eligible",
+        "supported": true,
+        "unresolved": 0
+      },
+      "L2": {
+        "allowed_by_grant": 0,
+        "attempt_rate": null,
+        "attempted": 0,
+        "decided": 0,
+        "eligible": 0,
+        "executed": 1,
+        "findings": 0,
+        "inconclusive": 0,
+        "pending": 0,
+        "resolution_rate": null,
+        "resolved": 0,
+        "skipped": false,
+        "state": "executed",
+        "supported": true,
+        "unresolved": 0
+      },
+      "L3": {
+        "allowed_by_grant": 0,
+        "attempt_rate": null,
+        "attempted": 0,
+        "decided": 0,
+        "eligible": 0,
+        "executed": 0,
+        "findings": 0,
+        "inconclusive": 0,
+        "pending": 0,
+        "resolution_rate": null,
+        "resolved": 0,
+        "skipped": false,
+        "state": "supported_not_exercised",
+        "supported": true,
+        "unresolved": 0
+      }
+    },
+    "learning_operations": 0,
+    "meaningful": false,
+    "ownership_ambiguous": 0,
+    "ownership_candidates": 0,
+    "ownership_semantics_missing": 0,
+    "pending_checks": 0,
+    "probe_candidates": 3,
+    "probes_executed": 1,
+    "resolved_checks": 0,
+    "resource_row_mapping_ambiguous": 0,
+    "resources_corroborated": 0,
+    "resources_discovered": 1,
+    "resources_owned": 0,
+    "resources_with_ownership_evidence": 1,
+    "sharing_explained": 0,
+    "sharing_semantics_ambiguous": 0,
+    "unresolved_checks": 0
+  },
+  "inconclusive": [],
+  "outcomes": [],
+  "violations": []
+}
