@@ -8,9 +8,9 @@
     "both"
   ],
   "environment": {
-    "generated_at": "2026-12-18T21:57:43.676916+00:00",
-    "commit": "757c3f64a564e042d6abd58e7f826d53513ed8b7",
-    "worktree_dirty": false,
+    "generated_at": "2026-12-19T11:31:35.035857+00:00",
+    "commit": "54affc46fa88eb6a8a1b80d776e7e8e73efde764",
+    "worktree_dirty": true,
     "python": "3.12.16",
     "platform": "Windows-10-10.0.19045-SP0",
     "machine": "AMD64",
@@ -52,9 +52,9 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.909,
-      "peak_memory_bytes": 4116480,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 1.634,
+      "peak_memory_bytes": 50266112,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 10,
         "replays": [],
@@ -92,16 +92,16 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.884,
-      "peak_memory_bytes": 4124672,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 2.068,
+      "peak_memory_bytes": 50397184,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 10,
         "replays": [
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-4112453f57a3",
+            "resource": "orders:ord-41dec6762da3",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           }
@@ -140,9 +140,9 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.85,
-      "peak_memory_bytes": 4120576,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 2.079,
+      "peak_memory_bytes": 50368512,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 10,
         "replays": [
@@ -190,16 +190,16 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.866,
-      "peak_memory_bytes": 4128768,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 2.085,
+      "peak_memory_bytes": 50266112,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 10,
         "replays": [
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-5400fe801ef5",
+            "resource": "orders:ord-5094f44cf594",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           },
@@ -241,9 +241,9 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 2.539,
-      "peak_memory_bytes": 4128768,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 2.227,
+      "peak_memory_bytes": 53424128,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 11,
         "replays": [],
@@ -281,16 +281,16 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 2.483,
-      "peak_memory_bytes": 4120576,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 2.683,
+      "peak_memory_bytes": 53481472,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 11,
         "replays": [
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-ff822804d591",
+            "resource": "orders:ord-0969ba4622c8",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           }
@@ -329,9 +329,9 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 2.477,
-      "peak_memory_bytes": 4104192,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 2.823,
+      "peak_memory_bytes": 53424128,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 11,
         "replays": [
@@ -379,16 +379,16 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 2.489,
-      "peak_memory_bytes": 4128768,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 2.687,
+      "peak_memory_bytes": 53420032,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 11,
         "replays": [
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-e89beab09351",
+            "resource": "orders:ord-ce3e56384187",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           },
@@ -430,8 +430,8 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.416,
-      "peak_memory_bytes": 52260864,
+      "runtime_seconds": 1.564,
+      "peak_memory_bytes": 52420608,
       "peak_memory_note": "the peak working set reported by the Windows kernel",
       "building": {
         "traffic_lines": 11,
@@ -470,8 +470,8 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.471,
-      "peak_memory_bytes": 52260864,
+      "runtime_seconds": 1.454,
+      "peak_memory_bytes": 52244480,
       "peak_memory_note": "the peak working set reported by the Windows kernel",
       "building": {
         "traffic_lines": 11,
@@ -479,7 +479,7 @@
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-67860f652b0e",
+            "resource": "orders:ord-e1dceabcb60b",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           }
@@ -518,8 +518,8 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.387,
-      "peak_memory_bytes": 52371456,
+      "runtime_seconds": 1.528,
+      "peak_memory_bytes": 52305920,
       "peak_memory_note": "the peak working set reported by the Windows kernel",
       "building": {
         "traffic_lines": 11,
@@ -568,8 +568,8 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 1.384,
-      "peak_memory_bytes": 52043776,
+      "runtime_seconds": 1.5,
+      "peak_memory_bytes": 52072448,
       "peak_memory_note": "the peak working set reported by the Windows kernel",
       "building": {
         "traffic_lines": 11,
@@ -577,7 +577,7 @@
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-e145c4d9f5dc",
+            "resource": "orders:ord-1625e7ac49c4",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           },
@@ -619,9 +619,9 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 20.237,
-      "peak_memory_bytes": 4116480,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 21.277,
+      "peak_memory_bytes": 68444160,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 12,
         "replays": [],
@@ -659,16 +659,16 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 20.309,
-      "peak_memory_bytes": 4128768,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 64.029,
+      "peak_memory_bytes": 68730880,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 12,
         "replays": [
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-5d2d2f0617cd",
+            "resource": "orders:ord-998df7c4396e",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           }
@@ -707,16 +707,16 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 20.432,
-      "peak_memory_bytes": 4116480,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 18.782,
+      "peak_memory_bytes": 68415488,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 12,
         "replays": [
           {
             "law": "L3",
             "principal": "bob",
-            "resource": "public.store_order:ord-4ff758534e6b",
+            "resource": "public.store_order:ord-a7b65d621c8e",
             "reproduced": true,
             "detail": "the write persisted (readback HTTP 200)"
           }
@@ -757,23 +757,23 @@
         "budget": 60,
         "budget_exhausted": false
       },
-      "runtime_seconds": 20.853,
-      "peak_memory_bytes": 4120576,
-      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "runtime_seconds": 17.504,
+      "peak_memory_bytes": 68665344,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
       "building": {
         "traffic_lines": 12,
         "replays": [
           {
             "law": "L2",
             "principal": "bob",
-            "resource": "orders:ord-fec9f1e12342",
+            "resource": "orders:ord-f46058b2eaaf",
             "reproduced": true,
             "detail": "the unauthorized read returned the object"
           },
           {
             "law": "L3",
             "principal": "bob",
-            "resource": "public.store_order:ord-fec9f1e12342",
+            "resource": "public.store_order:ord-f46058b2eaaf",
             "reproduced": true,
             "detail": "the write persisted (readback HTTP 200)"
           }
@@ -799,7 +799,7 @@
     "replay_succeeded": 16,
     "replay_success_rate": 1.0,
     "requests_total": 208,
-    "runtime_seconds_total": 104.986,
-    "runtime_seconds_median": 2.477
+    "runtime_seconds_total": 145.924,
+    "runtime_seconds_median": 2.227
   }
 }
