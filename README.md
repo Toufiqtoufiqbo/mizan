@@ -29,13 +29,17 @@ installing one does not install another backend:
 
 | Use | Install |
 |---|---|
-| CLI (`demo`, `learn`, `attack`, `replay`, generic/SQLite `twin`) | `pip install -e .` |
-| PostgreSQL support | `pip install -e '.[postgres]'` |
-| Redis L7 evidence | `pip install -e '.[redis]'` |
-| Control plane (`mizan.server`) and `mizan self-scan` | `pip install -e '.[server]'` |
+| CLI (`demo`, `learn`, `attack`, `replay`, generic/SQLite `twin`) | `pip install -e .` or `pip install .` |
+| PostgreSQL support | `pip install -e '.[postgres]'` or `pip install '.[postgres]'` |
+| Redis L7 evidence | `pip install -e '.[redis]'` or `pip install '.[redis]'` |
+| Control plane (`mizan.server`) and `mizan self-scan` | `pip install -e '.[server]'` or `pip install '.[server]'` |
 | Development / full test suite | `pip install -e '.[dev]'` |
 
-The base installation pulls in no database driver and no web server.
+The base installation pulls in no database driver and no web server. It
+declares `PyYAML` so OpenAPI JSON and YAML documents can both be read. A
+clean non-editable install from a built wheel or sdist is verified in
+`docs/reports/PHASE3_CLEAN_INSTALL_REPORT.md`; adopter documentation starts at
+`docs/adoption/QUICKSTART.md`.
 PostgreSQL support is an optional extra:
 
 ```bash
@@ -282,9 +286,21 @@ fixture can declare everything through `mizan-validation.json` (launch command,
 OpenAPI source, expected variants, explicit identities and their roles, and
 the database backend) without changing the validation code. Malformed or
 unreadable manifests are setup errors; they never silently fall back to the
-default variant matrix. The current external validation report is
-`docs/reports/PHASE2_EXTERNAL_VALIDATION_REPORT.md`, with raw benchmark results
-in `docs/reports/PHASE2_EXTERNAL_BENCHMARK.md`.
+default variant matrix. A manifest can also declare an authentication contract (login path,
+method/body fields, token field, header name/scheme), learning exclusions,
+workdir, port environment variable, variant-value mapping and a contained
+SQLite database path; YAML OpenAPI documents are supported. Adoption docs are
+in `docs/adoption/`.
+
+The current external validation records are
+`docs/reports/PHASE2_EXTERNAL_VALIDATION_REPORT.md` (Phase 2 benchmark) and
+`docs/reports/PHASE3_INDEPENDENT_ADOPTION_REPORT.md` (Phase 3 clean install,
+independent VAmPI application evaluation and adoption verdict). Phase 3 ran
+Mizan against pinned, unmodified VAmPI (MIT) using a disposable copy/database:
+scoped L2/L3 matrix raw counts were TP=2, FP=0, FN=1, TN=3; replay 2/2; the
+missed L3 password-update write is documented as a generic-probe limitation,
+and unsupported laws are `NOT EVALUATED`. Independent adopter validation (an
+unaffiliated developer using Mizan) remains `BLOCKED`.
 
 Testing somebody else's application is what exposed six real defects in the
 engine - among them a false positive on every successful request, and a blind

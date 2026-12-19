@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
 from mizan.cli import main
@@ -31,3 +32,23 @@ def test_version_matches_the_package() -> None:
     result = CliRunner().invoke(main, ["--version"])
     assert result.exit_code == 0
     assert "1.0.0" in result.output or "version" in result.output
+
+
+def test_postgres_twin_fixture_resolution_is_an_actionable_error_when_missing(tmp_path: Path) -> None:
+    from mizan.cli import _resolve_postgres_fixture
+
+    explicit = tmp_path / "not-a-fixture"
+    assert _resolve_postgres_fixture(str(explicit)) == explicit
+    assert _resolve_postgres_fixture(None).is_dir()  # source checkout has the fixture
+
+    import mizan.cli as cli_module
+
+    original = cli_module.__file__
+    try:
+        cli_module.__file__ = str(tmp_path / "site-packages" / "mizan" / "cli.py")
+        import click
+
+        with pytest.raises(click.ClickException, match="--fixture"):
+            _resolve_postgres_fixture(None)
+    finally:
+        cli_module.__file__ = original

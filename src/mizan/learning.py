@@ -40,9 +40,19 @@ def load_spec(path: str | Path) -> dict[str, Any]:
             import yaml
 
             return yaml.safe_load(text)
-        except ImportError:  # pragma: no cover - optional dependency
+        except ImportError:  # pragma: no cover - declared dependency
             raise RuntimeError("PyYAML is needed to read YAML specifications")
-    return json.loads(text)
+    try:
+        return json.loads(text)
+    except ValueError as json_error:
+        try:
+            import yaml
+        except ImportError as exc:  # pragma: no cover - declared dependency
+            raise ValueError(f"{file} is not valid JSON: {json_error}") from exc
+        try:
+            return yaml.safe_load(text)
+        except Exception as yaml_error:
+            raise ValueError(f"{file} is not valid JSON or YAML: {json_error}; {yaml_error}") from yaml_error
 
 
 def _resolve(schema: dict[str, Any], document: dict[str, Any], depth: int = 0) -> dict[str, Any]:
@@ -145,6 +155,8 @@ def learn_from_spec(
     include_destructive: bool = False,
     max_requests: int | None = None,
     exclude_paths: Collection[str] = (),
+    auth_header_name: str = "Authorization",
+    auth_scheme: str = "Bearer",
 ) -> list[dict[str, Any]]:
     """Send the smallest possible request for every operation.
 
@@ -203,7 +215,18 @@ def learn_from_spec(
         principal, token = _pick(principals, index)
         if max_requests is not None and len(results) >= max_requests:
             break
-        result = _send(session, method, base_url, path, operation, document, token, timeout)
+        result = _send(
+            session,
+            method,
+            base_url,
+            path,
+            operation,
+            document,
+            token,
+            timeout,
+            auth_header_name=auth_header_name,
+            auth_scheme=auth_scheme,
+        )
         results.append(result)
         for identifier in _identifiers_in(result.get("response"), field_names=identifier_fields):
             if identifier not in discovered.setdefault(principal, []):
@@ -227,7 +250,18 @@ def learn_from_spec(
                     concrete = _fill_path(path, operation, candidate)
                     if concrete is None:
                         continue
-                    result = _send(session, method, base_url, concrete, operation, document, token, timeout)
+                    result = _send(
+                        session,
+                        method,
+                        base_url,
+                        concrete,
+                        operation,
+                        document,
+                        token,
+                        timeout,
+                        auth_header_name=auth_header_name,
+                        auth_scheme=auth_scheme,
+                    )
                     results.append(result)
                     for found in _identifiers_in(result.get("response"), field_names=identifier_fields):
                         if found not in discovered[principal]:
@@ -251,11 +285,14 @@ def _send(
     document: dict[str, Any],
     token: str,
     timeout: float,
+    *,
+    auth_header_name: str = "Authorization",
+    auth_scheme: str = "Bearer",
 ) -> dict[str, Any]:
     url = base_url.rstrip("/") + path
     headers = {"Content-Type": "application/json"}
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        headers[auth_header_name] = f"{auth_scheme} {token}" if auth_scheme else token
     body = None
     content = operation.get("requestBody", {})
     for media in (content or {}).get("content", {}).values():

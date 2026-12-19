@@ -1124,6 +1124,19 @@ def postgres_evidence(
         connection.close()
 
 
+def _resolve_postgres_fixture(fixture: str | None) -> Path:
+    """Locate the PostgreSQL fixture, failing clearly in an installed package."""
+    if fixture:
+        return Path(fixture)
+    default = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "external_apps" / "postgres_store"
+    if default.is_dir():
+        return default
+    raise click.ClickException(
+        "the default PostgreSQL fixture exists only in a source checkout; "
+        "pass --fixture <path-to-fixture-directory> explicitly"
+    )
+
+
 @main.command("postgres-twin")
 @click.option(
     "--dsn-env", default="MIZAN_DATABASE_URL", show_default=True, help="Environment variable holding the DSN."
@@ -1317,14 +1330,10 @@ def postgres_twin(
     if workers < 1:
         raise click.ClickException("at least one worker is required")
 
-    fixture_dir = (
-        Path(fixture)
-        if fixture
-        else Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "external_apps" / "postgres_store"
-    )
+    fixture_dir = _resolve_postgres_fixture(fixture)
     app = fixture_dir / "app.py"
     if not app.exists():
-        raise click.ClickException("the fixture application was not found")
+        raise click.ClickException(f"the PostgreSQL fixture application was not found in {fixture_dir}")
     command = [
         sys.executable,
         str(app),

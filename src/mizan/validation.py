@@ -179,6 +179,34 @@ def _resolve_fixture(part: str, fixture_dir: Path) -> str:
     return str(fixture_dir / tail)
 
 
+def _parse_openapi_text(text: str, *, origin: Any, yaml_hint: bool = False) -> dict[str, Any]:
+    """Parse a JSON or YAML OpenAPI document and validate its shape."""
+    if yaml_hint:
+        try:
+            import yaml
+        except ImportError as exc:  # pragma: no cover - declared dependency
+            raise SpecResolutionError(f"PyYAML is required to read the OpenAPI document at {origin}") from exc
+        try:
+            document = yaml.safe_load(text)
+        except Exception as exc:
+            raise SpecResolutionError(f"the OpenAPI document at {origin} is not valid YAML: {exc}") from exc
+        return _validate_document(document, origin)
+    try:
+        document = json.loads(text)
+    except ValueError as json_error:
+        try:
+            import yaml
+        except ImportError as exc:  # pragma: no cover - declared dependency
+            raise SpecResolutionError(f"the OpenAPI document at {origin} is not valid JSON: {json_error}") from exc
+        try:
+            document = yaml.safe_load(text)
+        except Exception as yaml_error:
+            raise SpecResolutionError(
+                f"the OpenAPI document at {origin} is not valid JSON or YAML: {json_error}; {yaml_error}"
+            ) from yaml_error
+    return _validate_document(document, origin)
+
+
 def resolve_spec(
     source: SpecSource | None,
     *,
@@ -189,7 +217,7 @@ def resolve_spec(
     """Fetch, parse and validate the OpenAPI document of a configured source.
 
     Raises ``SpecResolutionError`` for every failure mode: a missing file, an
-    unreachable endpoint, invalid JSON, a document that is not OpenAPI. A
+    unreachable endpoint, invalid JSON/YAML, a document that is not OpenAPI. A
     missing document is a **setup error** - it must never be reported as a
     clean security result.
     """
@@ -213,10 +241,14 @@ def resolve_spec(
         if not path.exists():
             raise SpecResolutionError(f"the application has no OpenAPI document at {path}")
         try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise SpecResolutionError(f"the OpenAPI document at {path} is not valid JSON: {exc}") from exc
-        return _validate_document(document, path)
+            text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise SpecResolutionError(f"the OpenAPI document at {path} could not be read: {exc}") from exc
+        return _parse_openapi_text(
+            text,
+            origin=path,
+            yaml_hint=path.suffix.lower() in {".yaml", ".yml"},
+        )
 
     if source.kind == "url":
         import time as _time
@@ -242,11 +274,7 @@ def resolve_spec(
             try:
                 with urllib.request.urlopen(url, timeout=5) as response:
                     body = response.read().decode("utf-8", errors="replace")
-                try:
-                    document = json.loads(body)
-                except ValueError as exc:
-                    raise SpecResolutionError(f"the OpenAPI document at {url} is not valid JSON: {exc}") from exc
-                return _validate_document(document, url)
+                return _parse_openapi_text(body, origin=url)
             except SpecResolutionError:
                 raise
             except (urllib.error.URLError, OSError) as exc:
@@ -262,7 +290,7 @@ def resolve_spec(
 def _validate_document(document: Any, origin: Any) -> dict[str, Any]:
     """Whether a parsed document is a usable OpenAPI document."""
     if not isinstance(document, dict):
-        raise SpecResolutionError(f"the document at {origin} is not a JSON object")
+        raise SpecResolutionError(f"the document at {origin} is not an OpenAPI object")
     if "openapi" not in document and "swagger" not in document:
         raise SpecResolutionError(f"the document at {origin} does not declare an OpenAPI version")
     paths = document.get("paths")
@@ -274,6 +302,49 @@ def _validate_document(document: Any, origin: Any) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # The launch contract
 # --------------------------------------------------------------------------- #
+
+
+@dataclass(frozen=True)
+class AuthContract:
+    """How an application exchanges credentials for a token and sends it back.
+
+    The defaults describe the historical fixture convention (``POST /login``
+    with a JSON ``{"username", "password"}`` body returning ``{"token": ...}``,
+    sent as ``Authorization: Bearer <token>``). A manifest can declare a
+    different contract without any application-specific branch in the engine.
+    """
+
+    login_path: str = "/login"
+    method: str = "POST"
+    username_field: str = "username"
+    password_field: str = "password"
+    token_field: str = "token"
+    header_name: str = "Authorization"
+    scheme: str = "Bearer"
+
+    def login_payload(self, username: str, password: str) -> dict[str, str]:
+        return {self.username_field: username, self.password_field: password}
+
+    def token_from(self, payload: Any) -> str | None:
+        """Read the token from a response payload.
+
+        ``token_field`` may be a dotted path (``data.token``) so applications
+        with an envelope response do not need a special case here.
+        """
+        current: Any = payload
+        for part in self.token_field.split("."):
+            if not isinstance(current, dict):
+                return None
+            current = current.get(part)
+        if not isinstance(current, str) or not current.strip():
+            return None
+        return current
+
+    def authorization_value(self, token: str) -> str:
+        return f"{self.scheme} {token}" if self.scheme else token
+
+    def headers(self, token: str) -> dict[str, str]:
+        return {self.header_name: self.authorization_value(token)}
 
 
 @dataclass
@@ -312,6 +383,19 @@ class LaunchSpec:
     #: When True the command is a full template using ``{database}`` and
     #: ``{variant}`` placeholders; the legacy standard flags are not appended.
     placeholders: bool = False
+    #: For ``sqlite``: an optional path template (``{fixture}/...`` or
+    #: ``{workspace}/...``) for applications that hardcode their database path.
+    database_path: str | None = None
+    #: The working directory of the launched process. ``None`` means the
+    #: temporary workspace; a manifest may use ``{fixture}`` or
+    #: ``{workspace}`` (with an optional relative subdirectory).
+    workdir: str | None = None
+    #: The environment variable that receives the chosen port.
+    port_env: str = "PORT"
+    #: Optional mapping from logical variant name to the value substituted for
+    #: ``{variant}`` in the command and environment (for upstream switches
+    #: such as ``0``/``1``).
+    variant_values: dict[str, str] | None = None
 
     def with_environment(self, extra: dict[str, str]) -> LaunchSpec:
         """Return a new ``LaunchSpec`` with extra environment variables merged in."""
@@ -326,7 +410,16 @@ class LaunchSpec:
             database_env=self.database_env,
             database_schema=self.database_schema,
             placeholders=self.placeholders,
+            database_path=self.database_path,
+            workdir=self.workdir,
+            port_env=self.port_env,
+            variant_values=dict(self.variant_values) if self.variant_values is not None else None,
         )
+
+    def variant_value(self, variant: str) -> str:
+        if self.variant_values is not None and variant in self.variant_values:
+            return self.variant_values[variant]
+        return variant
 
 
 #: The launch specification for the FastAPI fixture. FastAPI generates its
@@ -413,7 +506,7 @@ def environment_for(
     if database is not None:
         replacements["{database}"] = str(database)
     if variant is not None:
-        replacements["{variant}"] = variant
+        replacements["{variant}"] = launch.variant_value(variant)
     for key, value in (launch.environment or {}).items():
         rendered = str(value)
         for placeholder, replacement in replacements.items():
@@ -442,7 +535,7 @@ def build_command(
         replacements = {
             "{fixture}": str(fixture_dir),
             "{database}": str(db_path),
-            "{variant}": variant,
+            "{variant}": launch.variant_value(variant),
             "{python}": sys.executable,
         }
         command: list[str] = []
@@ -475,9 +568,104 @@ class ValidationManifest:
     variants: dict[str, tuple[str, ...]]
     identities: dict[str, IdentitySpec]
     required_identities: tuple[str, ...]
+    auth: AuthContract = field(default_factory=AuthContract)
+    exclude_paths: tuple[str, ...] = ()
 
 
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_HEADER_NAME = re.compile(r"^[A-Za-z0-9-]+$")
+_SCHEME_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9._-]*$")
+_FIELD_NAME = re.compile(r"^[^\s\x00-\x1f]+$")
+_FIELD_PATH = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$")
+
+
+def _validate_contained_template(template: Any, *, origin: str, label: str, allow_root: bool) -> str:
+    """Validate a ``{fixture}``/``{workspace}`` path template against traversal."""
+    if not isinstance(template, str) or not template.strip():
+        raise ValidationManifestError(f"{origin}: {label} must be a non-empty string")
+    if "\x00" in template:
+        raise ValidationManifestError(f"{origin}: {label} contains a NUL byte")
+    normalized = template.replace("\\", "/")
+    for root in ("{fixture}", "{workspace}"):
+        if normalized == root:
+            if allow_root:
+                return template
+            continue
+        if normalized.startswith(root + "/"):
+            tail = normalized[len(root) + 1 :].strip("/")
+            parts = [part for part in tail.split("/") if part not in ("", ".")]
+            if not parts:
+                if allow_root:
+                    return template
+                continue
+            if ".." in parts or any(":" in part for part in parts):
+                raise ValidationManifestError(f"{origin}: {label} must stay inside {root}")
+            return template
+    raise ValidationManifestError(
+        f"{origin}: {label} must start with '{{fixture}}' or '{{workspace}}' and stay inside that directory"
+    )
+
+
+def _parse_auth_contract(data: Any, origin: str) -> AuthContract:
+    if data is None:
+        return AuthContract()
+    if not isinstance(data, dict):
+        raise ValidationManifestError(f"{origin}: auth must be an object")
+    allowed = {
+        "login_path",
+        "method",
+        "username_field",
+        "password_field",
+        "token_field",
+        "header_name",
+        "scheme",
+    }
+    unknown = set(data) - allowed
+    if unknown:
+        raise ValidationManifestError(f"{origin}: auth has unknown fields {sorted(unknown)}")
+    defaults = AuthContract()
+    login_path = data.get("login_path", defaults.login_path)
+    if not isinstance(login_path, str) or not login_path.startswith("/") or any(ch.isspace() for ch in login_path):
+        raise ValidationManifestError(f"{origin}: auth.login_path must be an absolute path starting with '/'")
+    method = data.get("method", defaults.method)
+    if not isinstance(method, str) or method.upper() not in {"POST", "PUT", "PATCH"}:
+        raise ValidationManifestError(f"{origin}: auth.method must be one of POST, PUT or PATCH")
+    fields: dict[str, str] = {}
+    for key in ("username_field", "password_field"):
+        value = data.get(key, getattr(defaults, key))
+        if not isinstance(value, str) or not value or not _FIELD_NAME.fullmatch(value):
+            raise ValidationManifestError(f"{origin}: auth.{key} must be a non-empty field name")
+        fields[key] = value
+    token_field = data.get("token_field", defaults.token_field)
+    if not isinstance(token_field, str) or not _FIELD_PATH.fullmatch(token_field):
+        raise ValidationManifestError(f"{origin}: auth.token_field must be a field name or a dotted field path")
+    header_name = data.get("header_name", defaults.header_name)
+    if not isinstance(header_name, str) or not _HEADER_NAME.fullmatch(header_name):
+        raise ValidationManifestError(f"{origin}: auth.header_name must be a valid HTTP header name")
+    scheme = data.get("scheme", defaults.scheme)
+    if not isinstance(scheme, str) or (scheme and not _SCHEME_NAME.fullmatch(scheme)):
+        raise ValidationManifestError(f"{origin}: auth.scheme must be a scheme name or an empty string")
+    return AuthContract(
+        login_path=login_path,
+        method=method.upper(),
+        username_field=fields["username_field"],
+        password_field=fields["password_field"],
+        token_field=token_field,
+        header_name=header_name,
+        scheme=scheme,
+    )
+
+
+def _parse_exclude_paths(data: Any, origin: str) -> tuple[str, ...]:
+    if data is None:
+        return ()
+    if not isinstance(data, list) or any(
+        not isinstance(path, str) or not path.startswith("/") or any(ch.isspace() for ch in path) for path in data
+    ):
+        raise ValidationManifestError(f"{origin}: exclude_paths must be a list of absolute paths")
+    if len(set(data)) != len(data):
+        raise ValidationManifestError(f"{origin}: exclude_paths repeats a path")
+    return tuple(data)
 
 
 def _parse_manifest_spec(data: Any, origin: str) -> SpecSource:
@@ -503,10 +691,21 @@ def _parse_manifest_spec(data: Any, origin: str) -> SpecSource:
     return SpecSource(kind=kind, path=path, url=url, timeout=float(timeout))
 
 
-def _parse_manifest_launch(data: Any, spec: SpecSource, origin: str) -> LaunchSpec:
+def _parse_manifest_launch(
+    data: Any, spec: SpecSource, variants: dict[str, tuple[str, ...]], origin: str
+) -> LaunchSpec:
     if not isinstance(data, dict):
         raise ValidationManifestError(f"{origin}: launch must be an object")
-    unknown = set(data) - {"command", "environment", "health_path", "health_timeout", "database"}
+    unknown = set(data) - {
+        "command",
+        "environment",
+        "health_path",
+        "health_timeout",
+        "database",
+        "workdir",
+        "port_env",
+        "variant_values",
+    }
     if unknown:
         raise ValidationManifestError(f"{origin}: launch has unknown fields {sorted(unknown)}")
     command = data.get("command")
@@ -527,6 +726,24 @@ def _parse_manifest_launch(data: Any, spec: SpecSource, origin: str) -> LaunchSp
     health_timeout = data.get("health_timeout", 60.0)
     if isinstance(health_timeout, bool) or not isinstance(health_timeout, (int, float)) or health_timeout <= 0:
         raise ValidationManifestError(f"{origin}: launch.health_timeout must be a positive number")
+    workdir = data.get("workdir")
+    if workdir is not None:
+        _validate_contained_template(workdir, origin=origin, label="launch.workdir", allow_root=True)
+    port_env = data.get("port_env", "PORT")
+    if not isinstance(port_env, str) or not _ENV_NAME.fullmatch(port_env):
+        raise ValidationManifestError(f"{origin}: launch.port_env must be a valid environment variable name")
+    variant_values = data.get("variant_values")
+    if variant_values is not None:
+        if not isinstance(variant_values, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str) or not value for key, value in variant_values.items()
+        ):
+            raise ValidationManifestError(
+                f"{origin}: launch.variant_values must map variant names to non-empty strings"
+            )
+        if set(variant_values) != set(variants):
+            raise ValidationManifestError(
+                f"{origin}: launch.variant_values must name exactly the declared variants {sorted(variants)}"
+            )
     database = data.get("database")
     if not isinstance(database, dict):
         raise ValidationManifestError(f"{origin}: launch.database must be an object")
@@ -534,18 +751,27 @@ def _parse_manifest_launch(data: Any, spec: SpecSource, origin: str) -> LaunchSp
     if backend not in {"sqlite", "postgres"}:
         raise ValidationManifestError(f"{origin}: launch.database.backend must be 'sqlite' or 'postgres'")
     if backend == "sqlite":
-        unknown = set(database) - {"backend", "filename"}
+        unknown = set(database) - {"backend", "filename", "path"}
         if unknown:
             raise ValidationManifestError(f"{origin}: sqlite database has unknown fields {sorted(unknown)}")
-        filename = database.get("filename", "application.sqlite")
-        if (
-            not isinstance(filename, str)
-            or not filename
-            or Path(filename).name != filename
-            or ".." in Path(filename).parts
-        ):
-            raise ValidationManifestError(f"{origin}: sqlite database filename must be a plain file name")
-        database_name = filename
+        if "filename" in database and "path" in database:
+            raise ValidationManifestError(f"{origin}: sqlite database cannot declare both filename and path")
+        database_path: str | None = None
+        if "path" in database:
+            database_path = _validate_contained_template(
+                database["path"], origin=origin, label="launch.database.path", allow_root=False
+            )
+            database_name = ""
+        else:
+            filename = database.get("filename", "application.sqlite")
+            if (
+                not isinstance(filename, str)
+                or not filename
+                or Path(filename).name != filename
+                or ".." in Path(filename).parts
+            ):
+                raise ValidationManifestError(f"{origin}: sqlite database filename must be a plain file name")
+            database_name = filename
         database_env = ""
         database_schema = "public"
     else:
@@ -559,6 +785,7 @@ def _parse_manifest_launch(data: Any, spec: SpecSource, origin: str) -> LaunchSp
         if not isinstance(database_schema, str) or not database_schema.strip():
             raise ValidationManifestError(f"{origin}: postgres database schema must be a non-empty string")
         database_name = ""
+        database_path = None
     return LaunchSpec(
         command=list(command),
         environment=dict(environment) or None,
@@ -570,6 +797,10 @@ def _parse_manifest_launch(data: Any, spec: SpecSource, origin: str) -> LaunchSp
         database_env=database_env,
         database_schema=database_schema,
         placeholders=True,
+        database_path=database_path,
+        workdir=workdir,
+        port_env=port_env,
+        variant_values=dict(variant_values) if variant_values is not None else None,
     )
 
 
@@ -603,7 +834,16 @@ def _parse_manifest_identities(data: Any, origin: str) -> dict[str, IdentitySpec
 def _parse_validation_manifest(data: Any, *, origin: str) -> ValidationManifest:
     if not isinstance(data, dict):
         raise ValidationManifestError(f"{origin}: the validation manifest must be a JSON object")
-    unknown = set(data) - {"version", "launch", "spec", "variants", "identities", "required_identities"}
+    unknown = set(data) - {
+        "version",
+        "launch",
+        "spec",
+        "variants",
+        "identities",
+        "required_identities",
+        "auth",
+        "exclude_paths",
+    }
     if unknown:
         raise ValidationManifestError(f"{origin}: unknown top-level fields {sorted(unknown)}")
     if data.get("version") != 1:
@@ -612,9 +852,11 @@ def _parse_validation_manifest(data: Any, *, origin: str) -> ValidationManifest:
         if required_field not in data:
             raise ValidationManifestError(f"{origin}: missing required field {required_field!r}")
     spec = _parse_manifest_spec(data["spec"], origin)
-    launch = _parse_manifest_launch(data["launch"], spec, origin)
     variants = _validate_variants(data["variants"], origin=origin)
+    launch = _parse_manifest_launch(data["launch"], spec, variants, origin)
     identities = _parse_manifest_identities(data["identities"], origin)
+    auth = _parse_auth_contract(data.get("auth"), origin)
+    exclude_paths = _parse_exclude_paths(data.get("exclude_paths"), origin)
     required = data.get("required_identities", ["alice", "bob"])
     if (
         not isinstance(required, list)
@@ -631,6 +873,8 @@ def _parse_validation_manifest(data: Any, *, origin: str) -> ValidationManifest:
         variants=variants,
         identities=identities,
         required_identities=tuple(required),
+        auth=auth,
+        exclude_paths=exclude_paths,
     )
 
 
@@ -785,27 +1029,36 @@ class ValidationResult:
 # --------------------------------------------------------------------------- #
 
 
-def _login(base_url: str, username: str, password: str) -> str | None:
+def _login(base_url: str, username: str, password: str, *, auth: AuthContract | None = None) -> str | None:
     """Get a token from the application's own login endpoint."""
     import requests
 
+    contract = auth or AuthContract()
+    url = base_url.rstrip("/") + "/" + contract.login_path.lstrip("/")
     try:
-        response = requests.post(f"{base_url}/login", json={"username": username, "password": password}, timeout=15)
+        response = requests.request(
+            contract.method,
+            url,
+            json=contract.login_payload(username, password),
+            timeout=15,
+        )
     except Exception:
         return None
-    if response.status_code != 200:
+    if not (200 <= response.status_code < 300):
         return None
     try:
-        token = response.json().get("token")
+        payload = response.json()
     except Exception:
         return None
-    if not isinstance(token, str) or not token.strip():
-        return None
-    return token
+    return contract.token_from(payload)
 
 
 def _authenticate(
-    base_url: str, credentials: dict[str, tuple[str, str]], required: list[str]
+    base_url: str,
+    credentials: dict[str, tuple[str, str]],
+    required: list[str],
+    *,
+    auth: AuthContract | None = None,
 ) -> tuple[dict[str, str], list[str], int]:
     """Log in as every expected identity.
 
@@ -825,7 +1078,7 @@ def _authenticate(
             continue
         username, password = entry
         attempted += 1
-        token = _login(base_url, username, password)
+        token = _login(base_url, username, password, auth=auth)
         if not token:
             missing.append(principal)
             continue
@@ -848,7 +1101,13 @@ def _payload_contains(payload: Any, needle: Any) -> bool:
     return str(payload) == str(needle)
 
 
-def replay_finding(finding: dict[str, Any], base_url: str, tokens: dict[str, str]) -> dict[str, Any]:
+def replay_finding(
+    finding: dict[str, Any],
+    base_url: str,
+    tokens: dict[str, str],
+    *,
+    auth: AuthContract | None = None,
+) -> dict[str, Any]:
     """Replay one finding's decisive request against the running application.
 
     Returns a secret-free record: law, principal, resource, whether the
@@ -882,8 +1141,9 @@ def replay_finding(finding: dict[str, Any], base_url: str, tokens: dict[str, str
         return record
     parts = urlsplit(url)
     path = parts.path + (f"?{parts.query}" if parts.query else "")
+    contract = auth or AuthContract()
     body = step.get("body")
-    headers = {"Authorization": f"Bearer {tokens[principal]}"}
+    headers = contract.headers(tokens[principal])
     try:
         response = requests.request(
             method,
@@ -919,7 +1179,7 @@ def replay_finding(finding: dict[str, Any], base_url: str, tokens: dict[str, str
         try:
             readback = requests.get(
                 base_url.rstrip("/") + path,
-                headers={"Authorization": f"Bearer {tokens[owner]}"},
+                headers=contract.headers(tokens[owner]),
                 timeout=15,
             )
             readback_status = readback.status_code
@@ -1017,12 +1277,53 @@ def _disposable_postgres_dsn() -> Any:
             shutil.rmtree(pgdata, ignore_errors=True)
 
 
+def _resolve_contained_path(template: str, fixture_dir: Path, workspace: Path, *, label: str) -> Path:
+    """Resolve a validated ``{fixture}``/``{workspace}`` template safely."""
+    normalized = template.replace("\\", "/")
+    if normalized == "{fixture}":
+        base, tail = fixture_dir, ""
+    elif normalized == "{workspace}":
+        base, tail = workspace, ""
+    elif normalized.startswith("{fixture}/"):
+        base, tail = fixture_dir, normalized[len("{fixture}/") :]
+    elif normalized.startswith("{workspace}/"):
+        base, tail = workspace, normalized[len("{workspace}/") :]
+    else:
+        raise ValidationSetupError(f"{label} must start with '{{fixture}}' or '{{workspace}}'")
+    parts = [part for part in tail.split("/") if part not in ("", ".")]
+    if ".." in parts or any(":" in part for part in parts):
+        raise ValidationSetupError(f"{label} escapes its root")
+    candidate = base.joinpath(*parts) if parts else base
+    try:
+        candidate.resolve().relative_to(base.resolve())
+    except ValueError:
+        raise ValidationSetupError(f"{label} escapes its root") from None
+    return candidate
+
+
+def _resolve_workdir(launch: LaunchSpec | None, fixture_dir: Path, workspace: Path) -> Path:
+    if launch is None or launch.workdir is None:
+        return workspace
+    workdir = _resolve_contained_path(launch.workdir, fixture_dir, workspace, label="launch.workdir")
+    if not workdir.is_dir():
+        raise ValidationSetupError(f"launch.workdir is not an existing directory: {workdir}")
+    return workdir
+
+
 @contextmanager
-def _provision_database(launch: LaunchSpec | None, root: Path) -> Any:
+def _provision_database(launch: LaunchSpec | None, root: Path, fixture_dir: Path) -> Any:
     backend = launch.database_backend if launch is not None else "sqlite"
     if backend == "sqlite":
-        filename = launch.database if launch is not None and launch.database else "application.sqlite"
-        path = root / filename
+        if launch is not None and launch.database_path:
+            path = _resolve_contained_path(launch.database_path, fixture_dir, root, label="launch.database.path")
+            if path == fixture_dir or path == root:
+                raise ValidationSetupError("launch.database.path must name a file, not a directory")
+            path.parent.mkdir(parents=True, exist_ok=True)
+        else:
+            filename = launch.database if launch is not None and launch.database else "application.sqlite"
+            if Path(filename).name != filename or ".." in Path(filename).parts:
+                raise ValidationSetupError("sqlite database filename must be a plain file name")
+            path = root / filename
         yield _DatabaseProvision(text=str(path), data_paths=[path], backend="sqlite")
         return
     if backend == "postgres":
@@ -1099,8 +1400,12 @@ def scan_application(
 
     traffic_path = root / "traffic.jsonl"
     traffic_path.unlink(missing_ok=True)
+    auth_contract = manifest.auth if manifest is not None else AuthContract()
+    learning_exclusions = {auth_contract.login_path}
+    if manifest is not None:
+        learning_exclusions.update(manifest.exclude_paths)
 
-    provision_ctx = _provision_database(resolved_launch, root)
+    provision_ctx = _provision_database(resolved_launch, root, app_dir)
     try:
         provision = provision_ctx.__enter__()
     except Exception as exc:
@@ -1113,6 +1418,11 @@ def scan_application(
     proxy = RecordingProxy("http://127.0.0.1:1", traffic_path)
     attributor = None
     try:
+        try:
+            workdir = _resolve_workdir(resolved_launch, app_dir, root)
+        except ValidationSetupError as exc:
+            result.setup_error = str(exc)
+            return result
         if resolved_launch is not None:
             command = build_command(resolved_launch, app_dir, provision.text, variant)
             env = environment_for(resolved_launch, fixture_dir=app_dir, database=provision.text, variant=variant)
@@ -1133,13 +1443,15 @@ def scan_application(
                 env.pop("STORE_VULNERABLE", None)
         health_path = resolved_launch.health_path if resolved_launch else "/health"
         health_timeout = resolved_launch.health_timeout if resolved_launch else 60.0
+        port_env = resolved_launch.port_env if resolved_launch else "PORT"
         spec = TwinSpec(
             command=command,
-            workdir=root,
+            workdir=workdir,
             env=env,
             data_paths=provision.data_paths,
             health_path=health_path,
             health_timeout=health_timeout,
+            port_env=port_env,
         )
         twin = Twin(spec, workspace=root / "twin")
         twin.start()
@@ -1170,7 +1482,7 @@ def scan_application(
         else:
             required = list(REQUIRED_IDENTITIES)
 
-        tokens, missing, bootstrap_requests = _authenticate(twin.base_url, credentials, required)
+        tokens, missing, bootstrap_requests = _authenticate(twin.base_url, credentials, required, auth=auth_contract)
         accounting.bootstrap = bootstrap_requests
         result.missing_identities = missing
         if missing:
@@ -1202,7 +1514,13 @@ def scan_application(
         # /login is how the identities were obtained; exercising it again
         # would mint fresh tokens and write them into the traffic log.
         learned = learn_from_spec(
-            document, proxy.base_url, identities=tokens, max_requests=learning_budget, exclude_paths=("/login",)
+            document,
+            proxy.base_url,
+            identities=tokens,
+            max_requests=learning_budget,
+            exclude_paths=tuple(sorted(learning_exclusions)),
+            auth_header_name=auth_contract.header_name,
+            auth_scheme=auth_contract.scheme,
         )
         accounting.learning = len(learned)
         if learning_budget > 0 and accounting.learning >= learning_budget:
@@ -1234,7 +1552,12 @@ def scan_application(
         else:
             attributor = SqliteAttributor(provision.text)
         engine = Mizan(
-            Target(base_url=proxy.base_url, principals=principals),
+            Target(
+                base_url=proxy.base_url,
+                principals=principals,
+                auth_header_name=auth_contract.header_name,
+                auth_scheme=auth_contract.scheme,
+            ),
             traffic_path=traffic_path,
             spec_document=document,
             twin=twin,
@@ -1264,7 +1587,9 @@ def scan_application(
         result.law_types = sorted({violation.law for violation in violations})
         result.findings = [violation.to_dict() for violation in violations]
         if replay_findings:
-            result.replays = [replay_finding(finding, twin.base_url, tokens) for finding in result.findings]
+            result.replays = [
+                replay_finding(finding, twin.base_url, tokens, auth=auth_contract) for finding in result.findings
+            ]
 
         result.traffic_lines = (
             len(traffic_path.read_text(encoding="utf-8").splitlines()) if traffic_path.exists() else 0

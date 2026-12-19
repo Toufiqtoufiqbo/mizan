@@ -155,7 +155,10 @@ them a false positive on every successful request.
 - [ ] **A second, external user**: the self-scan proves the tool works on us;
       it does not prove it works on somebody else's codebase. The Django REST
       Framework fixture is independently implemented but still authored in this
-      repository, so it does not close this item.
+      repository, so it does not close this item. Phase 3 evaluated pinned,
+      unmodified VAmPI as an independent *application*, but no unaffiliated
+      developer has adopted the tool yet, so **independent adopter validation is
+      BLOCKED** (see `docs/reports/PHASE3_INDEPENDENT_ADOPTION_REPORT.md`).
 - [ ] **Triage format**: SARIF and a pull-request comment, so findings land in
       the workflow the team already uses
 - [x] **The corpus across stacks**: Flask, FastAPI, Express and Django REST
@@ -170,7 +173,17 @@ them a false positive on every successful request.
 - [x] Django REST Framework + PostgreSQL external fixture with snapshot-diff
       attribution and replay of every confirmed finding
 - [x] External validation benchmark report (4 applications x 4 variants)
-- [ ] Independent external adopter and review (v0.4 second user)
+- [x] Phase 3 adoption package (`docs/adoption/`), clean wheel/sdist install
+      verification, and manifest extensions for auth contracts, learning
+      exclusions, workdir, port env, variant mapping, SQLite path templates and
+      YAML OpenAPI documents
+- [x] Independent application evaluation of pinned, unmodified VAmPI (MIT):
+      scoped L2/L3 ground-truth matrix raw TP=2, FP=0, FN=1, TN=3; replay 2/2;
+      L3 password-update miss documented as a generic-probe limitation;
+      L1/L4-L7 `NOT EVALUATED` (report: `docs/reports/PHASE3_VAMPI_EVALUATION.md`)
+- [ ] Independent external adopter and review (v0.4 second user) - **BLOCKED**:
+      no unaffiliated developer has participated; an author-run evaluation of
+      an external application is not independent adopter validation
 - [ ] Further engine extraction with golden tests and CLI/Twin integration
       coverage (Target extraction, the L2/L3 golden snapshot and CLI validation
       coverage landed in Phase 2; further extraction continues in the next

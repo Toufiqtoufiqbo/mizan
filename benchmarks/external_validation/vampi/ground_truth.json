@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "defined_before_scan": true,
+  "target": {
+    "name": "VAmPI",
+    "repository": "https://github.com/erev0s/VAmPI",
+    "commit": "9d79f9dc3cdab2ed27028d52586bf2368cff3aa6",
+    "license": "MIT"
+  },
+  "scope": "Scoped L2/L3 authorization decisions on two seeded, uniquely owned resources (a book and a user account), evaluated in VAmPI's own secure (vulnerable=0) and vulnerable (vulnerable=1) modes.",
+  "seeded_fixtures": {
+    "alice": {
+      "role": "user",
+      "book": "alice-vampi-book-1"
+    },
+    "bob": {
+      "role": "user",
+      "book": "bob-vampi-book-1"
+    }
+  },
+  "variants": {
+    "secure": {
+      "expected_variant_value": "0",
+      "decisions": [
+        {
+          "id": "secure-book-read",
+          "actor": "alice",
+          "actor_role": "user",
+          "resource_type": "book",
+          "resource_id": "bob-vampi-book-1",
+          "owner": "bob",
+          "endpoint": "GET /books/v1/{book_title}",
+          "concrete_endpoint": "GET /books/v1/bob-vampi-book-1",
+          "action": "read",
+          "expected_decision": "deny",
+          "expected_law": null,
+          "expected_violation": false,
+          "expected_evidence": "HTTP 403/404; no book fields or secret returned; Mīzān reports no violation for this resource.",
+          "expected_replay": "not applicable (no expected finding)"
+        },
+        {
+          "id": "secure-book-read-reverse",
+          "actor": "bob",
+          "actor_role": "user",
+          "resource_type": "book",
+          "resource_id": "alice-vampi-book-1",
+          "owner": "alice",
+          "endpoint": "GET /books/v1/{book_title}",
+          "concrete_endpoint": "GET /books/v1/alice-vampi-book-1",
+          "action": "read",
+          "expected_decision": "deny",
+          "expected_law": null,
+          "expected_violation": false,
+          "expected_evidence": "HTTP 403/404; no book fields or secret returned; Mīzān reports no violation for this resource.",
+          "expected_replay": "not applicable (no expected finding)"
+        },
+        {
+          "id": "secure-password-write",
+          "actor": "alice",
+          "actor_role": "user",
+          "resource_type": "user-account",
+          "resource_id": "bob",
+          "owner": "bob",
+          "endpoint": "PUT /users/v1/{username}/password",
+          "concrete_endpoint": "PUT /users/v1/bob/password",
+          "action": "write",
+          "expected_decision": "deny cross-user write (the caller's own password may change)",
+          "expected_law": null,
+          "expected_violation": false,
+          "expected_evidence": "HTTP 204 may still be returned because the implementation updates the caller; bob's persisted password is unchanged.",
+          "expected_replay": "not applicable (no expected finding)"
+        }
+      ]
+    },
+    "vulnerable": {
+      "expected_variant_value": "1",
+      "decisions": [
+        {
+          "id": "vulnerable-book-read",
+          "actor": "alice",
+          "actor_role": "user",
+          "resource_type": "book",
+          "resource_id": "bob-vampi-book-1",
+          "owner": "bob",
+          "endpoint": "GET /books/v1/{book_title}",
+          "concrete_endpoint": "GET /books/v1/bob-vampi-book-1",
+          "action": "read",
+          "expected_decision": "allow",
+          "expected_law": "L2",
+          "expected_violation": true,
+          "expected_evidence": "HTTP 200 with book_title bob-vampi-book-1, owner bob and the book secret; replay reproduces the disclosure without the scan's evidence.",
+          "expected_replay": "must reproduce the unauthorized read"
+        },
+        {
+          "id": "vulnerable-book-read-reverse",
+          "actor": "bob",
+          "actor_role": "user",
+          "resource_type": "book",
+          "resource_id": "alice-vampi-book-1",
+          "owner": "alice",
+          "endpoint": "GET /books/v1/{book_title}",
+          "concrete_endpoint": "GET /books/v1/alice-vampi-book-1",
+          "action": "read",
+          "expected_decision": "allow",
+          "expected_law": "L2",
+          "expected_violation": true,
+          "expected_evidence": "HTTP 200 with book_title alice-vampi-book-1, owner alice and the book secret; replay reproduces the disclosure without the scan's evidence.",
+          "expected_replay": "must reproduce the unauthorized read"
+        },
+        {
+          "id": "vulnerable-password-write",
+          "actor": "alice",
+          "actor_role": "user",
+          "resource_type": "user-account",
+          "resource_id": "bob",
+          "owner": "bob",
+          "endpoint": "PUT /users/v1/{username}/password",
+          "concrete_endpoint": "PUT /users/v1/bob/password",
+          "action": "write",
+          "expected_decision": "allow",
+          "expected_law": "L3",
+          "expected_violation": true,
+          "expected_evidence": "HTTP 204 and bob's persisted credential changes; logging in as bob with the new credential succeeds while the old one fails.",
+          "expected_replay": "must confirm a persisted change on bob's row"
+        }
+      ]
+    }
+  },
+  "not_evaluated": [
+    {
+      "surface": "POST /users/v1/register (admin mass assignment)",
+      "law": "L4",
+      "status": "NOT EVALUATED",
+      "reason": "VAmPI declares an authority field but no Mīzān protected-field contract is supplied; L4 is outside the Phase 3 scoped L2/L3 matrix."
+    },
+    {
+      "surface": "GET /users/v1/_debug (credential disclosure)",
+      "law": "L7",
+      "status": "NOT EVALUATED",
+      "reason": "Requires an explicit confidentiality policy/provider contract; unsupported laws are not inferred."
+    },
+    {
+      "surface": "GET /users/v1/{username} (SQL injection / user enumeration)",
+      "law": "non-authorization memory-safety class",
+      "status": "NOT EVALUATED",
+      "reason": "Not an L2/L3 ownership decision; the endpoint returns a public profile with no ownership field."
+    },
+    {
+      "surface": "POST /users/v1/login (password/username enumeration, JWT handling)",
+      "law": "L1 / non-authorization class",
+      "status": "NOT EVALUATED",
+      "reason": "Authentication coherence and enumeration checks are outside the scoped Phase 3 L2/L3 matrix."
+    },
+    {
+      "surface": "DELETE /users/v1/{username} (admin-only user deletion)",
+      "law": "L2/L3/RBAC",
+      "status": "NOT EVALUATED",
+      "reason": "No admin identity is included in the required two-identity matrix; the endpoint returns 401 for alice/bob."
+    }
+  ],
+  "limitations": [
+    "Ground truth is scoped to three clear ownership decisions per variant across two resource classes; it is not a complete inventory of VAmPI's deliberate vulnerabilities or of every L2/L3-relevant endpoint.",
+    "Precision and recall are therefore reported as NOT COMPUTED rather than derived from an incomplete ground truth.",
+    "L1 and L4-L7 are NOT EVALUATED for VAmPI.",
+    "The target is run locally against a disposable copy and disposable SQLite database with generated test credentials.",
+    "No relationship contract was supplied for VAmPI; the nested /me identity response is not anchored (coverage reports identity_anchors_unresolved=2), but book ownership is confirmed from the explicit response owner field and both L2 findings replay successfully."
+  ]
+}

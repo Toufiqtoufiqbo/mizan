@@ -2293,9 +2293,16 @@ class Mizan:
         the token itself says nothing (an opaque token). Only when nothing is
         known is the identity unknown.
         """
-        header = session.headers.get("Authorization", "")
-        if header.startswith("Bearer "):
-            token = header[len("Bearer ") :].strip()
+        header = session.headers.get(self.target.auth_header_name, "")
+        scheme = self.target.auth_scheme
+        prefix = f"{scheme} " if scheme else ""
+        if prefix and header.startswith(prefix):
+            token = header[len(prefix) :].strip()
+        elif not prefix:
+            token = header.strip()
+        else:
+            token = ""
+        if token:
             for principal in self.target.principals:
                 if principal.token == token:
                     return principal.id

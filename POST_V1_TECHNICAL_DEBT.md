@@ -84,6 +84,29 @@ supports a genuinely different framework and database without application
 instrumentation; it is not an external adopter and does not close the v0.4
 "second user" item.
 
+Phase 3 also evaluated an independently maintained open-source target, VAmPI
+(MIT, pinned commit `9d79f9dc3cdab2ed27028d52586bf2368cff3aa6`), using only
+generic manifest capabilities and a disposable copy/database. That establishes
+independent application evaluation, not independent adopter validation (no
+unaffiliated developer participated; the latter remains BLOCKED). Known
+limitations recorded by that evaluation:
+
+- The generic L3 probe requires a learned write endpoint associated with an
+  owned resource identifier/ownership mapping. VAmPI's vulnerable-mode
+  `PUT /users/v1/{username}/password` is a real cross-user write but returns no
+  resource identifier/owner mapping, so it is a documented false negative.
+- Resource-type inference can treat a digit-bearing version path segment such
+  as `v1` as identifier-like (`/books/v1/{book_title}` produced resource keys
+  like `{id}:<title>`); ownership confirmation and replay still work, but the
+  resource naming is a known generic-inference limitation.
+- L1 and L4-L7 were not evaluated for VAmPI; unsupported laws are marked
+  `NOT EVALUATED`, and precision/recall were not computed from the scoped,
+  incomplete ground-truth matrix.
+- The VAmPI runner retries `/createdb` because upstream's random demo-book
+  seeding can return HTTP 500 on a title collision; the disposable database is
+  dropped/recreated by that endpoint. Credentials and SQLite data are generated
+ /disposable per run and redacted from evidence.
+
 `PostgresSnapshotAttributor` reads every allowlisted table before and after a
 request. That is appropriate for validation fixtures and small/medium databases;
 the production PostgreSQL path remains the audit-trigger `PostgresAttributor`,

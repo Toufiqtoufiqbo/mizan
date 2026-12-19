@@ -46,6 +46,31 @@ and opaque tokens, Django ORM and manifest-declared identities/roles:
 - The Django fixture is authored in this repository; it is not an independent
   adopter and does not close the "second user" roadmap item.
 
+## Independent application evaluation (Phase 3 — VAmPI)
+
+`benchmarks/external_validation/vampi/` evaluates pinned, unmodified
+`erev0s/VAmPI` (MIT, commit `9d79f9dc3cdab2ed27028d52586bf2368cff3aa6`) via a
+manifest-declared auth contract, learning exclusions, workdir, lowercase port
+variable, SQLite path template, variant-value mapping and YAML OpenAPI support.
+The pre-defined scoped L2/L3 ground-truth matrix (two cross-user reads and one
+cross-user password write per variant) was independently verified over HTTP.
+
+- Observed raw counts: TP=2, FP=0, FN=1, TN=3; replay 2/2; no unresolved
+  checks; secure `CLEAN`, vulnerable `FINDINGS` (`L2` only).
+- The vulnerable-mode password-update L3 write is a documented false negative
+  because the generic probe has no owned resource identifier/ownership mapping
+  for that endpoint.
+- L1 and L4-L7 are `NOT EVALUATED`; precision/recall are `NOT COMPUTED` from
+  the incomplete/scoped matrix.
+- This is independent application evaluation, not independent adopter
+  validation (that remains `BLOCKED`). Details:
+  `docs/reports/PHASE3_VAMPI_EVALUATION.md` and
+  `docs/reports/PHASE3_INDEPENDENT_ADOPTION_REPORT.md`.
+
+External validation therefore supports L2 and L3 (with the documented generic
+probe boundary) across the controlled fixtures and VAmPI; it does not validate
+L1/L4-L7 or claim statistical real-world detection rates.
+
 L7 `supported` here means: a real HTTP operation executed by the fixture
 application, evidence recorded by the application, and both authorized and
 unauthorized consumers verified. It does **not** mean a mock/synthetic artifact

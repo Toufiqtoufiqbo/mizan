@@ -15,6 +15,22 @@ def test_target_is_the_same_object_on_every_public_path() -> None:
     assert mizan.Target is Target
 
 
+def test_target_custom_auth_header_and_scheme() -> None:
+    alice = Principal(id="alice", roles=("user",), token="token-alice")
+    target = Target(
+        base_url="http://127.0.0.1:8000",
+        principals=[alice],
+        auth_header_name="X-Session",
+        auth_scheme="Token",
+    )
+    session = target.session_for(alice)
+    try:
+        assert session.headers["X-Session"] == "Token token-alice"
+        assert "Authorization" not in session.headers
+    finally:
+        session.close()
+
+
 def test_target_finds_principals_and_builds_authenticated_sessions() -> None:
     alice = Principal(id="alice", roles=("user",), token="token-alice")
     anonymous = Principal(id="anonymous")
