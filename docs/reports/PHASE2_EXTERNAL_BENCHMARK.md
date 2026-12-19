@@ -1,7 +1,7 @@
 # External validation benchmark (Phase 2)
 
-Generated: 2026-12-19T11:31:35.035857+00:00
-Repository commit: `54affc46fa88eb6a8a1b80d776e7e8e73efde764` (dirty=True)
+Generated: 2026-12-19T11:33:38.774778+00:00
+Repository commit: `902d4e7a34e81d4a02b46225fb89b90a944795ae` (dirty=False)
 Budget per scenario: 60 requests
 
 ## Scope and limitation
@@ -28,22 +28,22 @@ This report runs Mīzān against four independently implemented fixtures (Flask,
 
 | Application | Variant | Expected | Observed | Verdict | TP | FP | FN | Requests (bootstrap/learning/attack) | Runtime (s) | App tree peak memory | Replay |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Flask | clean | none | none | CLEAN | 0 | 0 | 0 | 12 (2/7/3) | 1.63 | 47.9 MiB | 0/0 |
-| Flask | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 12 (2/7/3) | 2.07 | 48.1 MiB | 1/1 |
-| Flask | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 12 (2/7/3) | 2.08 | 48.0 MiB | 1/1 |
-| Flask | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 12 (2/7/3) | 2.08 | 47.9 MiB | 2/2 |
-| FastAPI | clean | none | none | CLEAN | 0 | 0 | 0 | 13 (2/8/3) | 2.23 | 50.9 MiB | 0/0 |
-| FastAPI | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 2.68 | 51.0 MiB | 1/1 |
-| FastAPI | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 2.82 | 50.9 MiB | 1/1 |
-| FastAPI | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 13 (2/8/3) | 2.69 | 50.9 MiB | 2/2 |
-| Express | clean | none | none | CLEAN | 0 | 0 | 0 | 13 (2/8/3) | 1.56 | 50.0 MiB | 0/0 |
-| Express | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 1.45 | 49.8 MiB | 1/1 |
-| Express | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 1.53 | 49.9 MiB | 1/1 |
-| Express | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 13 (2/8/3) | 1.50 | 49.7 MiB | 2/2 |
-| Django REST Framework | clean | none | none | CLEAN | 0 | 0 | 0 | 14 (2/7/5) | 21.28 | 65.3 MiB | 0/0 |
-| Django REST Framework | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 14 (2/7/5) | 64.03 | 65.5 MiB | 1/1 |
-| Django REST Framework | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 14 (2/7/5) | 18.78 | 65.2 MiB | 1/1 |
-| Django REST Framework | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 14 (2/7/5) | 17.50 | 65.5 MiB | 2/2 |
+| Flask | clean | none | none | CLEAN | 0 | 0 | 0 | 12 (2/7/3) | 1.70 | 48.0 MiB | 0/0 |
+| Flask | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 12 (2/7/3) | 1.94 | 48.1 MiB | 1/1 |
+| Flask | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 12 (2/7/3) | 1.54 | 48.2 MiB | 1/1 |
+| Flask | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 12 (2/7/3) | 2.10 | 48.1 MiB | 2/2 |
+| FastAPI | clean | none | none | CLEAN | 0 | 0 | 0 | 13 (2/8/3) | 2.73 | 50.9 MiB | 0/0 |
+| FastAPI | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 2.21 | 51.2 MiB | 1/1 |
+| FastAPI | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 2.05 | 50.8 MiB | 1/1 |
+| FastAPI | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 13 (2/8/3) | 2.18 | 50.8 MiB | 2/2 |
+| Express | clean | none | none | CLEAN | 0 | 0 | 0 | 13 (2/8/3) | 1.64 | 50.0 MiB | 0/0 |
+| Express | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 1.55 | 49.5 MiB | 1/1 |
+| Express | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 13 (2/8/3) | 1.65 | 49.9 MiB | 1/1 |
+| Express | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 13 (2/8/3) | 1.62 | 49.7 MiB | 2/2 |
+| Django REST Framework | clean | none | none | CLEAN | 0 | 0 | 0 | 14 (2/7/5) | 16.82 | 65.4 MiB | 0/0 |
+| Django REST Framework | read | L2 | L2 | FINDINGS | 1 | 0 | 0 | 14 (2/7/5) | 16.90 | 65.2 MiB | 1/1 |
+| Django REST Framework | write | L3 | L3 | FINDINGS | 1 | 0 | 0 | 14 (2/7/5) | 16.65 | 65.1 MiB | 1/1 |
+| Django REST Framework | both | L2, L3 | L2, L3 | FINDINGS | 2 | 0 | 0 | 14 (2/7/5) | 18.37 | 65.3 MiB | 2/2 |
 
 ## Totals
 
@@ -55,7 +55,7 @@ This report runs Mīzān against four independently implemented fixtures (Flask,
 - Recall: 16/16 = 1.0
 - Replay success: 16/16 = 1.0
 - Total requests: 208
-- Total runtime: 145.924 s (median scenario: 2.227 s)
+- Total runtime: 91.648 s (median scenario: 2.102 s)
 
 Memory is the summed peak working set (or resident set size) of the application process tree - the started process and its live descendants, including a Python virtual-environment launcher when one is used - measured while it was running. The sum of peaks is an upper bound on the simultaneous footprint. Where the platform does not expose it, the cell says so rather than reporting zero.
 

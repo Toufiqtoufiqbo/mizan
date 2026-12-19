@@ -1,9 +1,10 @@
 # Phase 2 — external validation implementation report
 
-Date: 2026-12-18
+Date: 2026-12-19
 Baseline: `main` at `de36cb94d5bd715a3961c9b59c5368cb6d5ef525` (v1.0.0 lineage).
-Benchmark code commit: `757c3f64a564e042d6abd58e7f826d53513ed8b7` (branch
-`feat/phase2-external-validation`, before the report commit).
+Benchmark report commit: `902d4e7a34e81d4a02b46225fb89b90a944795ae` (branch
+`feat/phase2-external-validation`, clean worktree; contains all code fixes
+below plus the refreshed benchmark output).
 
 ## Phase 0 — baseline audit
 
@@ -60,9 +61,12 @@ All findings above were fixed with regression tests:
 - `SpecSource` rejects non-http(s) URLs, relative URLs without a base URL, and
   `{fixture}` paths that escape the fixture directory.
 - The validation gate now requires: no setup/execution error, requests and
-  recorded traffic, no budget exhaustion, a conclusive verdict matching the
-  expected law set (`CLEAN` vs `FINDINGS`), exact expected/unexpected law sets,
-  complete finding evidence, and (when requested) successful replay.
+  recorded traffic, no budget exhaustion, exact expected/unexpected law sets,
+  complete finding evidence, and (when requested) successful replay. A
+  non-empty expected law set must end in `FINDINGS`; an empty expected set may
+  end in `CLEAN` or in an explicitly inconclusive zero-finding scan (for
+  fixtures whose own ground truth is `INCONCLUSIVE`, e.g. ambiguity), while
+  budget exhaustion and errors always fail the gate.
 - `replay_finding()` replays each L2/L3 finding's decisive request against the
   running application and verifies a disclosure (L2) or persisted change via
   owner readback (L3). `validate_application(..., replay_findings=True)` exposes
@@ -74,15 +78,22 @@ All findings above were fixed with regression tests:
 - Collection-level `POST` creation endpoints are skipped by the L3
   cross-identity write probe and its eligibility accounting; clean Flask and
   Django scans now report `CLEAN` with no spurious inconclusive check.
+- The Django fixture parses its database URL with libpq's own rule parser
+  (`psycopg.conninfo.conninfo_to_dict`) instead of splitting the URL by hand.
+  On POSIX, `pgserver` listens only on a Unix socket encoded as `?host=...`;
+  hand parsing silently fell back to `127.0.0.1` and the application failed to
+  start on Linux CI. The fixture also sets `TIME_ZONE = None` so Django does not
+  issue a `SET TIME ZONE` during connection setup on platforms whose bundled
+  PostgreSQL defaults differ.
 
 Regression tests added: `tests/test_validation_manifest.py` (43 tests covering
 strict variants, every manifest rejection path, placeholder rendering,
 fail-closed credentials, budget-exhausted gate failure, spec URL/path
 hardening and manifest-driven scan), `tests/test_postgres_snapshot_attribution.py`
 (insert/update/delete/no-change without audit tables),
-`tests/test_django_validation.py` (10 tests) and
-`tests/test_cli_validation_commands.py` (CLI laws listing, malformed manifest
-error, version).
+`tests/test_django_validation.py` (11 tests, including TCP and Unix-socket DSN
+parsing) and `tests/test_cli_validation_commands.py` (CLI laws listing,
+malformed manifest error, version).
 
 ## Phase 2 — independent Django REST Framework + PostgreSQL fixture
 
@@ -148,7 +159,7 @@ python -m benchmarks.external_validation.run \
 ```
 
 Measured on Windows 10/11, Python 3.12.16, Node 26.15.0, PostgreSQL 16.2
-(pgserver), commit `757c3f64...` (worktree clean), budget 60 requests/scenario:
+(pgserver), commit `902d4e7a...` (worktree clean), budget 60 requests/scenario:
 
 | Metric | Raw counts |
 |---|---|
@@ -162,8 +173,13 @@ Measured on Windows 10/11, Python 3.12.16, Node 26.15.0, PostgreSQL 16.2
 | Recall | 16 / 16 = 1.0 |
 | Replay success | 16 / 16 confirmed findings reproduced |
 | Requests | 208 total (12–14 per scenario; bootstrap/learning/attack recorded per row) |
-| Runtime | 104.99 s total; median scenario 2.48 s; Django 20.2–20.9 s per scenario including migrations |
-| Peak application memory | measured per scenario as child-process peak working set (Windows kernel) |
+| Runtime | 91.65 s total; median scenario 2.10 s; Django 16.65–18.37 s per scenario including migrations |
+| Peak application-tree memory | 48–51 MiB (Flask/FastAPI/Node), 65.1–65.4 MiB (Django); sum of peak working sets of the started process and its live descendants, an upper bound |
+
+Memory is measured over the whole application process tree because on Windows
+a Python virtual environment starts the interpreter through a small launcher
+process; measuring only the started PID reported the launcher's ~4 MiB instead
+of the application. The fix and its regression test are in commit `54affc4`.
 
 **Limitation**: this is a controlled corpus of 4 author-maintained fixtures and
 16 scenarios covering L2/L3 variants only. It is not a statistical sample of
@@ -189,13 +205,18 @@ rate. L4–L7 external scenarios are not exercised by this benchmark.
   and B2 CI wiring for it; existing Twin lifecycle suite remains in B2.
 - CI: Stage F now runs `tests/test_django_validation.py` and includes it in the
   no-skip gate; Stage B2 runs the snapshot attributor with the PostgreSQL law
-  expansion tests.
+  expansion tests; Stage G runs the external validation benchmark across all
+  four fixtures.
+- Benchmark memory measurement now sums the peak working set / resident set
+  size of the running application process tree (started process plus live
+  descendants), with a regression test that would fail on the Windows venv
+  launcher under-report (`tests/test_cross_framework_benchmark.py`).
 
 ## Acceptance criteria status
 
 | Criterion | Status |
 |---|---|
-| All mandatory CI stages pass | Pending PR CI on `feat/phase2-external-validation`; local targeted suites green (see test evidence below) |
+| All mandatory CI stages pass | PR #22 is merged only when every mandatory stage is green. The first CI run exposed two Linux-only fixture startup issues (Unix-socket DSN parsing, `SET TIME ZONE`), both fixed and covered by tests; final checks are on the PR |
 | No skipped mandatory integration tests | New tests are added to explicit no-skip steps in Stage B2/F |
 | External validation genuinely independent of Mizan | Yes for framework/auth/persistence/HTTP; fixture is author-controlled, not an external adopter (explicit limitation) |
 | Ground-truth expectations explicit | Yes: manifest variants + benchmark EXPECTED table |
@@ -207,11 +228,11 @@ rate. L4–L7 external scenarios are not exercised by this benchmark.
 
 ## Local test evidence
 
-Commands run on the branch (pre-PR):
+Commands run on the branch:
 
 - `tests/test_validation_manifest.py`: 43 passed.
-- `tests/test_django_validation.py`: 10 passed (includes module validation
-  across four variants + token test).
+- `tests/test_django_validation.py`: 11 passed (module-scoped validation
+  across four variants, independence checks, token test and DSN parsing).
 - `tests/test_postgres_snapshot_attribution.py`: 1 passed.
 - `tests/test_external_validation.py`, `test_validation_fail_closed.py`,
   `test_validation_launch.py`, `test_request_accounting.py`: 54 passed.
@@ -219,9 +240,15 @@ Commands run on the branch (pre-PR):
   `test_phase_v2_3_soundness.py`, `test_quality_hardening.py`,
   `test_request_accounting.py`: 124 passed.
 - `tests/test_express_validation.py`: 37 passed.
+- `tests/test_linked_store.py::test_the_real_cli_validates_all_six_variants`:
+  passed.
 - `tests/test_cli_validation_commands.py`, `test_target.py`,
-  `test_engine_golden.py`, `test_packaging.py`: passed.
-- `ruff check`, `ruff format --check`, `mypy`: clean.
+  `test_engine_golden.py`, `test_packaging.py`,
+  `test_cross_framework_benchmark.py::test_peak_memory_measures_the_whole_application_process_tree`:
+  passed.
+- `python -m benchmarks.external_validation.run`: 16/16 scenarios as expected.
+- `ruff check src tests benchmarks`, `ruff format --check`,
+  `mypy`: clean.
 
 ## Remaining risks
 
@@ -233,9 +260,12 @@ Commands run on the branch (pre-PR):
   audit-trigger provider.
 - Benchmark coverage is limited to L2/L3 scenarios on four fixtures; no claim
   about L4–L7 external detection rates.
-- `pgserver` on Windows lacks full timezone data; the Django fixture uses
-  `TIME_ZONE = "GMT"` to match the server default. This is a fixture
-  environment detail, not a Mizan dependency.
-- Runtime for Django scenarios (~20 s each) is dominated by Django migrations
+- `pgserver` exposes different server defaults across platforms (Unix socket
+  on POSIX, TCP on Windows; GMT vs UTC). The Django fixture now avoids
+  `SET TIME ZONE` (`TIME_ZONE = None`) and parses the DSN through
+  `psycopg.conninfo`; this is a fixture environment detail, not a Mizan
+  dependency.
+- Runtime for Django scenarios (~17 s each) is dominated by Django migrations
   and PostgreSQL startup in the disposable fixture; it is not a scan of a
-  long-running production service.
+  long-running production service. One earlier run showed a 64 s outlier for a
+  single Windows scenario, so single-run wall times are variable.
