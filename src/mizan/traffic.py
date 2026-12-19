@@ -198,9 +198,6 @@ def infer_resource(
     if identifier and identifier.startswith("{"):
         identifier = None
 
-    # A resource may be wrapped (`{"data": {...}}`) or be one item of a
-    # collection. Look at every bounded candidate object instead of assuming
-    # the response itself is the object.
     for candidate in _candidate_objects(response):
         resource_id = candidate.get("id")
         if resource_id is None and identifier is not None:
@@ -220,6 +217,15 @@ def infer_resource(
     else:
         return None, None, None
     segments = [segment for segment in template.split("/") if segment]
+    if identifier is not None and len(segments) >= 2 and str(resource_id) == identifier and segments[-1] == identifier:
+        # The request/response pair proved that the final concrete path
+        # segment is this object's identifier. ``to_template`` only replaces
+        # identifier-shaped segments (those containing a digit), so an
+        # alphabetic identifier such as ``item-alice-abcdef`` stays literal in
+        # the template. Treat that final segment as the placeholder it is,
+        # otherwise the identifier itself would be mistaken for the resource
+        # type.
+        segments = [*segments[:-1], "{id}"]
     placeholders = [index for index, segment in enumerate(segments) if segment.startswith("{")]
     resource_type = None
     if placeholders:

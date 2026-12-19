@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixes
+- Alphabetic resource identifiers (no digit, such as an all-letter
+  `token_hex(3)` suffix) are now recognized as identifiers from the
+  request/response pair, so the resource type is the collection (`assets`)
+  rather than the identifier itself. Previously this rare case left ownership
+  unresolved and turned an otherwise clean adversarial-store scan into
+  `INCONCLUSIVE` in CI.
+
 ### Verification
 - PostgreSQL integration tests for L4 relationship-grant tables and L6 global
   bounds (`tests/test_pg_relationship_global.py`), and CI wiring for
