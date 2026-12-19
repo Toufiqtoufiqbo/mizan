@@ -38,9 +38,10 @@
   placeholders, OpenAPI source, expected variants, explicit identities/roles
   and SQLite or PostgreSQL database backend; no fixture registry edit is needed.
 - Explicit empty credentials no longer fall back to default credentials; the
-  validation gate now requires a conclusive verdict matching the expected law
-  set, no budget exhaustion, recorded traffic, complete evidence and optional
-  replay of every confirmed finding.
+  validation gate now requires no budget exhaustion, recorded traffic, complete
+  evidence, optional replay of every confirmed finding and a verdict matching
+  the expected law set (`FINDINGS` for non-empty sets; `CLEAN` or an explicitly
+  inconclusive zero-finding scan for empty sets).
 - `SpecSource` rejects non-http(s) URLs and fixture path traversal; `LaunchSpec`
   supports placeholder commands/environment and PostgreSQL database references.
 - L3 collection-level POST creation endpoints are no longer treated as
@@ -52,7 +53,13 @@
   authentication/persistence and manifest; CI stage F now runs its suite.
 - Added `benchmarks.external_validation.run` for the four-application external
   validation benchmark (TP/FP/FN, precision/recall, requests, runtime, peak
-  memory and replay success).
+  memory and replay success), with the Django fixture's database URL parsed
+  through libpq `conninfo` so POSIX Unix-socket DSNs work, and process-tree
+  peak-memory measurement (includes Windows venv launcher + interpreter).
+- Extracted `Target` into `mizan.target` (public imports preserved) with a
+  deterministic L2/L3 golden snapshot and CLI validation coverage; generated
+  `docs/reports/PHASE2_EXTERNAL_VALIDATION_REPORT.md` and
+  `docs/reports/PHASE2_EXTERNAL_BENCHMARK.md`/`.json`.
 
 ## 1.0.0 — 2026-12-18
 

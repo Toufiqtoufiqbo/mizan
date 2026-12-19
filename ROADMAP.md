@@ -172,7 +172,9 @@ them a false positive on every successful request.
 - [x] External validation benchmark report (4 applications x 4 variants)
 - [ ] Independent external adopter and review (v0.4 second user)
 - [ ] Further engine extraction with golden tests and CLI/Twin integration
-      coverage (continued in the next iteration)
+      coverage (Target extraction, the L2/L3 golden snapshot and CLI validation
+      coverage landed in Phase 2; further extraction continues in the next
+      iteration)
 ## Later (v0.3 - the rest of the laws)
 
 - [ ] **L6** - OpenAPI `maxItems` input bounds and remaining bounded-counter

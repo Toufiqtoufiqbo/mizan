@@ -24,6 +24,28 @@ declared relationship grant tables, not arbitrary relationship graphs; L6
 covers declared per-principal/global bounds and single-use capabilities, not
 OpenAPI `maxItems` input bounds; L5 PostgreSQL remains partial.
 
+## External validation coverage (Phase 2)
+
+The validation harness (`mizan validate`, `mizan-validation.json`) has been
+exercised end-to-end against an independently implemented Django REST
+Framework application on a disposable PostgreSQL database
+(`tests/fixtures/external_apps/django_store`), with its own Django user model
+and opaque tokens, Django ORM and manifest-declared identities/roles:
+
+- Externally verified inside the harness (exact classification, finding
+  evidence, owner readback, replay): L2 and L3 on the Django/PostgreSQL fixture,
+  and the same four variants on the Flask, FastAPI and Express fixtures
+  (`docs/reports/PHASE2_EXTERNAL_BENCHMARK.md`).
+- PostgreSQL write attribution in that fixture uses
+  `PostgresSnapshotAttributor` (before/after table snapshots, no triggers or
+  application hooks); the production audit-trigger provider remains
+  `PostgresAttributor`.
+- Not externally validated by that harness: L1 and L4–L7 variant scenarios.
+  Those rows above rest on the repository integration tests listed in the
+  Evidence column.
+- The Django fixture is authored in this repository; it is not an independent
+  adopter and does not close the "second user" roadmap item.
+
 L7 `supported` here means: a real HTTP operation executed by the fixture
 application, evidence recorded by the application, and both authorized and
 unauthorized consumers verified. It does **not** mean a mock/synthetic artifact

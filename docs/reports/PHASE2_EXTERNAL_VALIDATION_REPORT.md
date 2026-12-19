@@ -84,7 +84,7 @@ All findings above were fixed with regression tests:
   hand parsing silently fell back to `127.0.0.1` and the application failed to
   start on Linux CI. The fixture also sets `TIME_ZONE = None` so Django does not
   issue a `SET TIME ZONE` during connection setup on platforms whose bundled
-  PostgreSQL defaults differ.
+  PostgreSQL defaults may differ.
 
 Regression tests added: `tests/test_validation_manifest.py` (43 tests covering
 strict variants, every manifest rejection path, placeholder rendering,
@@ -216,7 +216,7 @@ rate. L4–L7 external scenarios are not exercised by this benchmark.
 
 | Criterion | Status |
 |---|---|
-| All mandatory CI stages pass | PR #22 is merged only when every mandatory stage is green. The first CI run exposed two Linux-only fixture startup issues (Unix-socket DSN parsing, `SET TIME ZONE`), both fixed and covered by tests; final checks are on the PR |
+| All mandatory CI stages pass | Yes: PR #22 CI run `50482386411` on code commit `527c012` passed all ten mandatory stages on Linux, including Stage F (Django DRF + PostgreSQL suite, no-skip gate) and Stage G (four-application external validation benchmark). Earlier CI runs exposed Linux-only Django fixture failures (hand-parsed database URL lost pgserver's POSIX Unix socket), fixed in `d737f6f`/`a7d184b` with regression tests. |
 | No skipped mandatory integration tests | New tests are added to explicit no-skip steps in Stage B2/F |
 | External validation genuinely independent of Mizan | Yes for framework/auth/persistence/HTTP; fixture is author-controlled, not an external adopter (explicit limitation) |
 | Ground-truth expectations explicit | Yes: manifest variants + benchmark EXPECTED table |
@@ -260,10 +260,10 @@ Commands run on the branch:
   audit-trigger provider.
 - Benchmark coverage is limited to L2/L3 scenarios on four fixtures; no claim
   about L4–L7 external detection rates.
-- `pgserver` exposes different server defaults across platforms (Unix socket
-  on POSIX, TCP on Windows; GMT vs UTC). The Django fixture now avoids
-  `SET TIME ZONE` (`TIME_ZONE = None`) and parses the DSN through
-  `psycopg.conninfo`; this is a fixture environment detail, not a Mizan
+- `pgserver` listens on a Unix socket on POSIX and TCP on Windows, and its
+  server timezone defaults can differ across platforms. The Django fixture now
+  parses the DSN through `psycopg.conninfo` and avoids `SET TIME ZONE`
+  (`TIME_ZONE = None`); this is a fixture environment detail, not a Mizan
   dependency.
 - Runtime for Django scenarios (~17 s each) is dominated by Django migrations
   and PostgreSQL startup in the disposable fixture; it is not a scan of a

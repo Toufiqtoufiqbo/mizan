@@ -757,6 +757,12 @@ violation is confirmed from persisted database evidence (see
 bound is covered: the declaration must name the field or invariant, its source
 and its confidence. A field name alone is never evidence.
 
+External validation status (Phase 2): the `mizan validate` harness was run
+against the independent Django REST Framework + PostgreSQL fixture (plus Flask,
+FastAPI and Express) for L2/L3 variants; see
+`docs/reports/PHASE2_EXTERNAL_VALIDATION_REPORT.md`. The fixture is
+author-maintained, and L1/L4–L7 are not yet part of an external variant matrix.
+
 The 1.0.0 extensions follow the same evidence rule: relationship grants and
 global bounds are integration-tested on SQLite and PostgreSQL
 (`tests/test_pg_relationship_global.py`); L7 logs/metrics are verified through
