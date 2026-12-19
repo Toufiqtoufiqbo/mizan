@@ -209,16 +209,24 @@ inconclusive result as a pass.
   (write authorization). L1 and L4-L7 are `NOT EVALUATED` for external targets
   unless separately configured and tested.
 - A generic L3 probe needs a learned write endpoint associated with an owned
-  resource identifier/ownership mapping. An endpoint that returns no resource
-  identifier and exposes no ownership mapping (for example a password change
-  keyed only by a username in a path segment that is not parameterised) can be
-  a real false negative; Mīzān reports it honestly rather than adding a
-  target-specific rule.
-- Path templates infer resource type from the nearest collection segment.
-  Versioned paths such as `/books/v1/{book_title}` can therefore yield a
-  resource key like `{id}:<book_title>` in the current generic inference; this
-  does not affect ownership confirmation or replay, but is a known naming
-  limitation.
+  resource identifier/ownership mapping. Natural-key identifiers (username,
+  slug), path-only targets, empty/204 write responses and replay through an
+  attributed database diff are supported when ownership is confirmed. An
+  identity-row target can be write-owned through an explicit
+  `identity` declaration in `mizan-relationships.json` (for example
+  `{"identity": {"endpoint": "/me", "field": "data.username"}}`); only a
+  principal already observed making a successful cross-identity write to that
+  target is replayed. Without a confirmed owner or declared identity metadata,
+  the endpoint remains a false negative or an explicit inconclusive check; do
+  not add a target-specific rule to force detection.
+- Without declared identity/ownership metadata, mapping a natural-key resource
+  to a database row can turn an otherwise silent unowned profile resource into
+  an explicit unresolved L2/L3 check (verdict `INCONCLUSIVE`), which is the
+  fail-closed behavior; supply the semantic metadata when appropriate.
+- Path templates infer resource type from the nearest collection segment,
+  skipping conventional version segments such as `v1`. More complex nested
+  resource shapes may still map imperfectly; resource naming is a generic
+  inference heuristic, not a complete API model.
 - The validation harness has been exercised on Windows locally; CI keeps the
   optional external-service targets optional while default tests stay
   deterministic and self-contained.

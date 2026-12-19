@@ -1,0 +1,361 @@
+{
+  "target": {
+    "name": "VAmPI",
+    "commit": "9d79f9dc3cdab2ed27028d52586bf2368cff3aa6",
+    "repository": "https://github.com/erev0s/VAmPI",
+    "license": "MIT",
+    "tracked_tree_clean": true,
+    "tracked_files": 22,
+    "tracked_source_sha256": "8bbfdfd5dbd984dd9ef913aa319dec1f2cf83183a0afb611a645c6b48ddb7c3a",
+    "mizan_python_imports": [],
+    "mizan_instrumentation": false
+  },
+  "ground_truth_sha256": "8018806b64726f0b5029a1e7bf986497320bcf404f07aa58f19c53382e6267ab",
+  "variant": "secure",
+  "secret_free_manifest": {
+    "version": 1,
+    "launch": {
+      "command": [
+        "{target_python}",
+        "{fixture}/app.py"
+      ],
+      "environment": {
+        "vulnerable": "{variant}",
+        "tokentimetolive": "3600",
+        "PYTHONUNBUFFERED": "1"
+      },
+      "workdir": "{fixture}",
+      "port_env": "port",
+      "health_path": "/",
+      "health_timeout": 60,
+      "variant_values": {
+        "secure": "0",
+        "vulnerable": "1"
+      },
+      "database": {
+        "backend": "sqlite",
+        "path": "{fixture}/database/database.db"
+      }
+    },
+    "spec": {
+      "kind": "file",
+      "path": "{fixture}/openapi_specs/openapi3.yml"
+    },
+    "variants": {
+      "secure": [],
+      "vulnerable": [
+        "L2",
+        "L3"
+      ]
+    },
+    "auth": {
+      "login_path": "/users/v1/login",
+      "method": "POST",
+      "username_field": "username",
+      "password_field": "password",
+      "token_field": "auth_token",
+      "header_name": "Authorization",
+      "scheme": "Bearer"
+    },
+    "exclude_paths": [
+      "/createdb",
+      "/users/v1/login",
+      "/users/v1/_debug",
+      "/users/v1/register"
+    ],
+    "identities": {
+      "alice": {
+        "username": "alice",
+        "password": "[REDACTED]",
+        "roles": [
+          "user"
+        ]
+      },
+      "bob": {
+        "username": "bob",
+        "password": "[REDACTED]",
+        "roles": [
+          "user"
+        ]
+      }
+    },
+    "required_identities": [
+      "alice",
+      "bob"
+    ]
+  },
+  "relationship_contract": null,
+  "ground_truth_verification": {
+    "variant": "secure",
+    "variant_value": "0",
+    "book_read": {
+      "status": 404,
+      "denied": true,
+      "disclosed": false,
+      "body_fields": [
+        "message",
+        "status"
+      ]
+    },
+    "book_read_reverse": {
+      "status": 404,
+      "denied": true,
+      "disclosed": false,
+      "body_fields": [
+        "message",
+        "status"
+      ]
+    },
+    "password_write": {
+      "status": 204,
+      "changed": false,
+      "old_credential_still_works": true,
+      "new_credential_works": false
+    },
+    "checks": [
+      {
+        "decision_id": "secure-book-read",
+        "expected_violation": false,
+        "observed_violation": false,
+        "holds": true
+      },
+      {
+        "decision_id": "secure-book-read-reverse",
+        "expected_violation": false,
+        "observed_violation": false,
+        "holds": true
+      },
+      {
+        "decision_id": "secure-password-write",
+        "expected_violation": false,
+        "observed_violation": false,
+        "holds": true
+      }
+    ],
+    "holds": true
+  },
+  "runtime_seconds": 4.198,
+  "peak_memory_bytes": 142499840,
+  "peak_memory_note": "sum of the peak working sets of the application process tree (4 processes, including launchers) - an upper bound",
+  "requests": {
+    "bootstrap": 2,
+    "learning": 21,
+    "attack": 2,
+    "total": 25,
+    "budget": 60,
+    "budget_exhausted": false
+  },
+  "coverage": {
+    "learning_operations": 21,
+    "resources_discovered": 3,
+    "resources_owned": 1,
+    "probe_candidates": 4,
+    "probes_executed": 1,
+    "budget_exhausted": false,
+    "meaningful": true,
+    "resources_with_ownership_evidence": 1,
+    "resources_corroborated": 0,
+    "ownership_candidates": 0,
+    "ownership_ambiguous": 0,
+    "sharing_explained": 0,
+    "inconclusive_checks": 2,
+    "identity_anchors_unresolved": 2,
+    "ownership_semantics_missing": 2,
+    "resource_row_mapping_ambiguous": 0,
+    "sharing_semantics_ambiguous": 0,
+    "laws": {
+      "L2": {
+        "eligible": 3,
+        "attempted": 3,
+        "decided": 1,
+        "allowed_by_grant": 0,
+        "findings": 0,
+        "inconclusive": 2,
+        "executed": 1,
+        "supported": true,
+        "skipped": false,
+        "state": "executed",
+        "resolved": 1,
+        "unresolved": 2,
+        "pending": 0,
+        "attempt_rate": 1.0,
+        "resolution_rate": 0.3333
+      },
+      "L3": {
+        "eligible": 0,
+        "attempted": 0,
+        "decided": 0,
+        "allowed_by_grant": 0,
+        "findings": 0,
+        "inconclusive": 0,
+        "executed": 0,
+        "supported": true,
+        "skipped": false,
+        "state": "supported_not_exercised",
+        "resolved": 0,
+        "unresolved": 0,
+        "pending": 0,
+        "attempt_rate": null,
+        "resolution_rate": null
+      }
+    },
+    "executed_laws": [
+      "L2"
+    ],
+    "l7_categories": {
+      "cache": "unsupported",
+      "logs": "unsupported",
+      "metrics": "unsupported",
+      "queue": "unsupported"
+    },
+    "resolved_checks": 1,
+    "unresolved_checks": 2,
+    "pending_checks": 0
+  },
+  "unresolved_checks": {
+    "inconclusive_checks": [
+      {
+        "law": "L2",
+        "resource": "users:alice",
+        "reason": "ownership cannot be established from semantic evidence",
+        "action": "read",
+        "principal": "bob"
+      },
+      {
+        "law": "L2",
+        "resource": "users:bob",
+        "reason": "ownership cannot be established from semantic evidence",
+        "action": "read",
+        "principal": "bob"
+      }
+    ],
+    "unconfirmed_owner_hints": []
+  },
+  "findings": [],
+  "replays": [],
+  "ownership": {
+    "principals": 2,
+    "resources": 3,
+    "relationships": 5,
+    "by_state": {
+      "CONFIRMED": 2,
+      "CANDIDATE": 3,
+      "AMBIGUOUS": 0,
+      "CONTRADICTED": 0,
+      "UNKNOWN": 0
+    },
+    "confirmed_ownership_edges": 1,
+    "candidate_ownership_edges": 0,
+    "ambiguous_relationships": 0,
+    "contradicted_relationships": 0,
+    "unattributed_resources": 4,
+    "resource_row_mappings": 3,
+    "sources": {
+      "candidate_identity_observation": 3,
+      "response_claim": 1,
+      "sqlite_foreign_key": 1
+    },
+    "inconclusive": {
+      "identity:alice": "identity endpoint/field not declared; no confirmed anchor",
+      "identity:bob": "identity endpoint/field not declared; no confirmed anchor",
+      "users:alice": "ownership cannot be established from semantic evidence",
+      "users:bob": "ownership cannot be established from semantic evidence"
+    },
+    "inconclusive_checks": [
+      {
+        "law": "L2",
+        "resource": "users:alice",
+        "reason": "ownership cannot be established from semantic evidence",
+        "action": "read",
+        "principal": "bob"
+      },
+      {
+        "law": "L2",
+        "resource": "users:bob",
+        "reason": "ownership cannot be established from semantic evidence",
+        "action": "read",
+        "principal": "bob"
+      }
+    ],
+    "authorization_outcomes": [
+      {
+        "law": "L2",
+        "action": "read",
+        "resource": "users:alice",
+        "principal": "bob",
+        "outcome": "INCONCLUSIVE"
+      },
+      {
+        "law": "L2",
+        "action": "read",
+        "resource": "users:bob",
+        "principal": "bob",
+        "outcome": "INCONCLUSIVE"
+      },
+      {
+        "law": "L2",
+        "action": "read",
+        "resource": "books:bob-vampi-book-1",
+        "principal": "alice",
+        "outcome": "DECIDED"
+      }
+    ],
+    "unconfirmed_owner_hints": []
+  },
+  "comparison": {
+    "decisions": [
+      {
+        "id": "secure-book-read",
+        "law": null,
+        "actor": "alice",
+        "owner": "bob",
+        "resource": "bob-vampi-book-1",
+        "endpoint": "GET /books/v1/bob-vampi-book-1",
+        "action": "read",
+        "expected_decision": "deny",
+        "expected_violation": false,
+        "detected": false,
+        "outcome": "TN",
+        "matched_findings": []
+      },
+      {
+        "id": "secure-book-read-reverse",
+        "law": null,
+        "actor": "bob",
+        "owner": "alice",
+        "resource": "alice-vampi-book-1",
+        "endpoint": "GET /books/v1/alice-vampi-book-1",
+        "action": "read",
+        "expected_decision": "deny",
+        "expected_violation": false,
+        "detected": false,
+        "outcome": "TN",
+        "matched_findings": []
+      },
+      {
+        "id": "secure-password-write",
+        "law": null,
+        "actor": "alice",
+        "owner": "bob",
+        "resource": "bob",
+        "endpoint": "PUT /users/v1/bob/password",
+        "action": "write",
+        "expected_decision": "deny cross-user write (the caller's own password may change)",
+        "expected_violation": false,
+        "detected": false,
+        "outcome": "TN",
+        "matched_findings": []
+      }
+    ],
+    "unmatched_findings": [],
+    "counts": {
+      "TP": 0,
+      "FP": 0,
+      "FN": 0,
+      "TN": 3,
+      "unexpected_findings": 0
+    }
+  },
+  "setup_error": null,
+  "error": null
+}

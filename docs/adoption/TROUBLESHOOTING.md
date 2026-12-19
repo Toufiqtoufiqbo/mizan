@@ -128,14 +128,26 @@ is complete. Replay failures must be reported, not hidden.
 The generic L2/L3 probes need learned traffic with an owned resource
 identifier and (for L3) a persisted write mapped to that resource. Endpoints
 that return no resource identifier/owner mapping, or that are excluded from
-learning, cannot be probed. Record the gap as a false negative/limitation; do
-not add an application-specific branch to the engine.
+learning, cannot be probed. For identity/account rows, declare an identity
+endpoint/field in `mizan-relationships.json`; write ownership is then
+established only for unique mapped identity rows and only observed
+cross-identity write principals are replayed. Record missing metadata or
+unmapped operations as false negatives/inconclusive limitations; do not add
+an application-specific branch to the engine.
+
+**Replay says the write was not confirmed for a 204 endpoint**
+L3 replay first tries an HTTP readback as the owner. If the endpoint has no
+readable representation, it restores the pre-attack Twin baseline and verifies
+the same table/row/column change through the database attributor. Ensure the
+scan has a baseline snapshot/attributor (validation runs do); a target without
+a supported evidence provider cannot confirm write-only effects and fails
+closed.
 
 **Resource names look unusual**
-Templates are inferred from paths; a literal version segment such as `v1`
-contains a digit and may be treated as an identifier-like segment, yielding
-resource keys such as `{id}:<name>`. Ownership confirmation and replay still
-work, but the naming is a known generic-inference limitation.
+Templates are inferred from paths; conventional version segments such as `v1`
+are no longer treated as identifiers, so `/books/v1/{id}` names the `books`
+collection. More complex nested resource shapes may still map imperfectly;
+resource naming is a generic inference heuristic, not a full API model.
 
 **`relationship contract error`**
 The supplied `mizan-relationships.json` is present and malformed; strict

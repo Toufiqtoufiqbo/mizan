@@ -1,5 +1,12 @@
 # Phase 3 — Independent Adoption & Field Validation report
 
+> **Historical baseline note (Phase 3.1):** The VAmPI password-update false
+> negative documented below was investigated and generically improved on the
+> separate `phase3.1/l3-write-authorization-soundness` branch. The updated
+> evaluation and remaining limitations are in
+> `docs/reports/PHASE3_1_VERIFICATION_REPORT.md`; this Phase 3 report remains
+> the historical baseline.
+
 Date: 2026-12-19
 Branch: `phase3/independent-adoption-readiness`
 Implementation commit: `20a0693845904962ab5a490c8e2414f71dd00816`

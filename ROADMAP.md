@@ -178,9 +178,12 @@ them a false positive on every successful request.
       exclusions, workdir, port env, variant mapping, SQLite path templates and
       YAML OpenAPI documents
 - [x] Independent application evaluation of pinned, unmodified VAmPI (MIT):
-      scoped L2/L3 ground-truth matrix raw TP=2, FP=0, FN=1, TN=3; replay 2/2;
-      L3 password-update miss documented as a generic-probe limitation;
-      L1/L4-L7 `NOT EVALUATED` (report: `docs/reports/PHASE3_VAMPI_EVALUATION.md`)
+      Phase 3 scoped L2/L3 raw TP=2, FP=0, FN=1, TN=3; replay 2/2;
+      Phase 3.1 fixed the L3 false negative generically for natural-key/204
+      path writes with declared identity metadata: updated VAmPI evaluation
+      raw TP=3, FP=0, FN=0, TN=3; replay 3/3; baseline without metadata keeps
+      documented FN. L1/L4-L7 remain `NOT EVALUATED`
+      (`docs/reports/PHASE3_1_VERIFICATION_REPORT.md`)
 - [ ] Independent external adopter and review (v0.4 second user) - **BLOCKED**:
       no unaffiliated developer has participated; an author-run evaluation of
       an external application is not independent adopter validation

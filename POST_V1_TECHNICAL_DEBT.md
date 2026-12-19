@@ -88,24 +88,28 @@ Phase 3 also evaluated an independently maintained open-source target, VAmPI
 (MIT, pinned commit `9d79f9dc3cdab2ed27028d52586bf2368cff3aa6`), using only
 generic manifest capabilities and a disposable copy/database. That establishes
 independent application evaluation, not independent adopter validation (no
-unaffiliated developer participated; the latter remains BLOCKED). Known
-limitations recorded by that evaluation:
+unaffiliated developer participated; the latter remains BLOCKED). Phase 3.1 (`docs/reports/PHASE3_1_VERIFICATION_REPORT.md`) added generic L3
+natural-key mapping, version-aware path inference, conservative path-only
+write-target resolution, declared-identity-row write ownership, credential
+redaction and database-diff replay with a pre-probe Twin baseline. The updated
+VAmPI evaluation (same target/ground truth; generic `/me` identity declaration
+supplied) reports TP=3, FP=0, FN=0, TN=3, replay 3/3; without the identity
+declaration the original password-update false negative remains documented and
+unowned natural-key profile resources become explicit unresolved checks.
+Known remaining limitations:
 
-- The generic L3 probe requires a learned write endpoint associated with an
-  owned resource identifier/ownership mapping. VAmPI's vulnerable-mode
-  `PUT /users/v1/{username}/password` is a real cross-user write but returns no
-  resource identifier/owner mapping, so it is a documented false negative.
-- Resource-type inference can treat a digit-bearing version path segment such
-  as `v1` as identifier-like (`/books/v1/{book_title}` produced resource keys
-  like `{id}:<title>`); ownership confirmation and replay still work, but the
-  resource naming is a known generic-inference limitation.
-- L1 and L4-L7 were not evaluated for VAmPI; unsupported laws are marked
-  `NOT EVALUATED`, and precision/recall were not computed from the scoped,
-  incomplete ground-truth matrix.
-- The VAmPI runner retries `/createdb` because upstream's random demo-book
-  seeding can return HTTP 500 on a title collision; the disposable database is
-  dropped/recreated by that endpoint. Credentials and SQLite data are generated
- /disposable per run and redacted from evidence.
+- The generic L3 probe requires a learned successful write target and an owned
+  or declared identity-row resource. VAmPI's password endpoint is fixed only
+  with the generic identity metadata declaration; no special-case engine code
+  exists for VAmPI routes/tables.
+- Identity-row write probing is conservative: only principals observed making a
+  successful cross-identity write to that identity row are replayed, and public
+  profile reads are not inferred as L2 ownership.
+- Write-only effects (204/empty response) require a supported attributor and
+  baseline restore for replay; without an evidence provider they fail closed.
+- Resource-type inference skips conventional version segments such as `v1`;
+  complex nested shapes may still map imperfectly, and L1/L4-L7 remain
+  `NOT EVALUATED` for VAmPI.
 
 `PostgresSnapshotAttributor` reads every allowlisted table before and after a
 request. That is appropriate for validation fixtures and small/medium databases;
