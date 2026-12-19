@@ -16,6 +16,7 @@ every confirmed finding, and absence of false positives.
 from __future__ import annotations
 
 import ast
+import runpy
 from pathlib import Path
 
 import pytest
@@ -127,6 +128,23 @@ def test_the_manifest_declares_explicit_identities_and_a_postgres_database() -> 
     assert "django.db.backends.postgresql" in settings
     assert manifest.launch.environment is not None
     assert manifest.launch.environment["DJANGO_SETTINGS_MODULE"] == "store_project.settings"
+
+
+def test_settings_accept_tcp_and_unix_socket_database_urls(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings_path = str(APP / "store_project" / "settings.py")
+
+    monkeypatch.setenv("MIZAN_APP_DATABASE_URL", "postgresql://postgres:@/store?host=/tmp/mizan-pg")
+    unix = runpy.run_path(settings_path)["DATABASES"]["default"]
+    assert unix["NAME"] == "store"
+    assert unix["HOST"] == "/tmp/mizan-pg"
+    assert unix["PORT"] == ""
+
+    monkeypatch.setenv("MIZAN_APP_DATABASE_URL", "postgresql://postgres:secret@127.0.0.1:55432/store")
+    tcp = runpy.run_path(settings_path)["DATABASES"]["default"]
+    assert tcp["NAME"] == "store"
+    assert tcp["HOST"] == "127.0.0.1"
+    assert tcp["PORT"] == "55432"
+    assert tcp["PASSWORD"] == "secret"
 
 
 def test_the_application_issues_its_own_opaque_tokens() -> None:

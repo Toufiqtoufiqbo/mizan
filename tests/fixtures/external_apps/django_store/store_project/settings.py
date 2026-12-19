@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+
+from psycopg.conninfo import conninfo_to_dict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -38,15 +39,18 @@ REST_FRAMEWORK = {
 _database_url = os.environ.get("MIZAN_APP_DATABASE_URL", "")
 if not _database_url:
     raise RuntimeError("MIZAN_APP_DATABASE_URL is required")
-_parts = urlsplit(_database_url)
+# Parse the DSN with libpq's own rules. On POSIX, pgserver listens on a Unix
+# socket only and encodes it as ``?host=/tmp/...``; parsing the URL by hand
+# would silently fall back to 127.0.0.1 and fail to connect on Linux.
+_connection = conninfo_to_dict(_database_url)
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
-        "NAME": unquote(_parts.path.lstrip("/")),
-        "USER": unquote(_parts.username or ""),
-        "PASSWORD": unquote(_parts.password or ""),
-        "HOST": _parts.hostname or "127.0.0.1",
-        "PORT": str(_parts.port or 5432),
+        "NAME": _connection.get("dbname", "postgres"),
+        "USER": _connection.get("user", ""),
+        "PASSWORD": _connection.get("password", ""),
+        "HOST": _connection.get("host", ""),
+        "PORT": str(_connection.get("port", "")),
         "CONN_MAX_AGE": 0,
     }
 }
