@@ -16,6 +16,7 @@ can still be reported CLEAN.
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 import sys
 from pathlib import Path
@@ -613,6 +614,29 @@ def test_pipeline_read_write_grant_is_clean() -> None:
     assert result.verdict is Verdict.CLEAN, (result.law_types, result.coverage.to_dict())
     assert result.coverage.laws["L2"].allowed_by_grant >= 1
     assert result.coverage.laws["L3"].allowed_by_grant >= 1
+    assert result.coverage.unresolved_checks == 0
+
+
+def test_pipeline_alphabetic_resource_identifier_is_clean(tmp_path: Path) -> None:
+    """An all-letter generated id still names the collection as resource type.
+
+    Regression: ``to_template`` leaves segments without a digit literal, so an
+    all-letter ``token_hex`` suffix previously became the resource type itself
+    and turned an otherwise clean scan inconclusive.
+    """
+    app_dir = tmp_path / "adversarial_alpha"
+    shutil.copytree(APP, app_dir)
+    source = (app_dir / "app.py").read_text(encoding="utf-8")
+    assert "secrets.token_hex(3)" in source
+    (app_dir / "app.py").write_text(
+        source.replace("secrets.token_hex(3)", '"abcdef"'),
+        encoding="utf-8",
+    )
+    result = scan_application(app_dir, variant="read_write_grant", budget=90)
+    assert result.error is None
+    assert result.setup_error is None
+    assert result.verdict is Verdict.CLEAN, (result.law_types, result.coverage.to_dict())
+    assert result.coverage.resources_owned == 3
     assert result.coverage.unresolved_checks == 0
 
 

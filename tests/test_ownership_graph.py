@@ -26,7 +26,7 @@ from mizan.ownership import (
     discover_relationships,
 )
 from mizan.taint import WriteEvent
-from mizan.traffic import TrafficRecord, infer_resource
+from mizan.traffic import TrafficRecord, infer_resource, to_template
 
 
 def _make_db(path: Path, schema: str, rows: dict[str, list[tuple]]) -> SqliteAttributor:
@@ -148,6 +148,29 @@ def test_resource_id_from_response_field_matching_the_path() -> None:
         path="/documents/doc-7",
     )
     assert (kind, identifier, owner) == ("documents", "doc-7", None)
+
+
+def test_an_alphabetic_identifier_is_named_after_its_collection() -> None:
+    path = "/assets/item-alice-abcdef"
+    template = to_template(path)
+    assert template == path  # the shape heuristic cannot recognize an id without a digit
+    assert infer_resource({"item_ref": "item-alice-abcdef", "label": "Created"}, template, path=path) == (
+        "assets",
+        "item-alice-abcdef",
+        None,
+    )
+    nested = "/scans/scans-x/findings/finding-y"
+    assert to_template(nested) == nested
+    assert infer_resource({"id": "finding-y"}, to_template(nested), path=nested) == (
+        "findings",
+        "finding-y",
+        None,
+    )
+    assert infer_resource({"finding_key": "finding-y"}, to_template(nested), path=nested) == (
+        "findings",
+        "finding-y",
+        None,
+    )
 
 
 def test_conventional_fields_still_work() -> None:
