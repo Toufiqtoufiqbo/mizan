@@ -334,72 +334,15 @@ class SqliteAttributor:
         source_fields: set[str] | None = None,
     ) -> list[WriteEvent]:
         """The writes that happened since the snapshot was taken."""
-        after = self.snapshot()
-        events: list[WriteEvent] = []
-        for table, current in after.items():
-            previous = before.get(table, TableSnapshot(name=table, rows={}))
-            # Inserted rows
-            for key, values in current.rows.items():
-                if key in previous.rows:
-                    continue
-                events.append(
-                    WriteEvent(
-                        ts=0.0,
-                        request_id=request_id,
-                        principal=principal,
-                        method=method,
-                        path=path,
-                        table=table,
-                        row_id=key,
-                        columns=dict(values),
-                        source_fields=set(source_fields or ()),
-                        row_owner=_owner(values),
-                        row_key=_row_key(current, key),
-                    )
-                )
-            # Changed rows
-            for key, values in current.rows.items():
-                old = previous.rows.get(key)
-                if old is None:
-                    continue
-                changed = {column: value for column, value in values.items() if old.get(column) != value}
-                if not changed:
-                    continue
-                events.append(
-                    WriteEvent(
-                        ts=0.0,
-                        request_id=request_id,
-                        principal=principal,
-                        method=method,
-                        path=path,
-                        table=table,
-                        row_id=key,
-                        columns=changed,
-                        source_fields=set(source_fields or ()),
-                        row_owner=_owner(values),
-                        row_key=_row_key(current, key),
-                    )
-                )
-            # Deleted rows
-            for key, values in previous.rows.items():
-                if key in current.rows:
-                    continue
-                events.append(
-                    WriteEvent(
-                        ts=0.0,
-                        request_id=request_id,
-                        principal=principal,
-                        method=method,
-                        path=path,
-                        table=table,
-                        row_id=key,
-                        columns={column: None for column in values},
-                        source_fields=set(source_fields or ()),
-                        row_owner=_owner(values),
-                        row_key=_row_key(previous, key),
-                    )
-                )
-        return events
+        return diff_snapshots(
+            before,
+            self.snapshot(),
+            principal=principal,
+            method=method,
+            path=path,
+            request_id=request_id,
+            source_fields=source_fields,
+        )
 
     def row_identity(self, table: str, rowid: str) -> str | None:
         """The declared primary-key identity of one row, when known."""
@@ -417,6 +360,84 @@ class SqliteAttributor:
         finally:
             connection.close()
         return _canonical_identity(tuple(str(value) for value in row)) if row else None
+
+
+def diff_snapshots(
+    before: dict[str, TableSnapshot],
+    after: dict[str, TableSnapshot],
+    *,
+    principal: str,
+    method: str,
+    path: str,
+    request_id: str = "",
+    source_fields: set[str] | None = None,
+) -> list[WriteEvent]:
+    """Compare two table snapshots and return one event per changed row."""
+    events: list[WriteEvent] = []
+    for table, current in after.items():
+        previous = before.get(table, TableSnapshot(name=table, rows={}))
+        # Inserted rows
+        for key, values in current.rows.items():
+            if key in previous.rows:
+                continue
+            events.append(
+                WriteEvent(
+                    ts=0.0,
+                    request_id=request_id,
+                    principal=principal,
+                    method=method,
+                    path=path,
+                    table=table,
+                    row_id=key,
+                    columns=dict(values),
+                    source_fields=set(source_fields or ()),
+                    row_owner=_owner(values),
+                    row_key=_row_key(current, key),
+                )
+            )
+        # Changed rows
+        for key, values in current.rows.items():
+            old = previous.rows.get(key)
+            if old is None:
+                continue
+            changed = {column: value for column, value in values.items() if old.get(column) != value}
+            if not changed:
+                continue
+            events.append(
+                WriteEvent(
+                    ts=0.0,
+                    request_id=request_id,
+                    principal=principal,
+                    method=method,
+                    path=path,
+                    table=table,
+                    row_id=key,
+                    columns=changed,
+                    source_fields=set(source_fields or ()),
+                    row_owner=_owner(values),
+                    row_key=_row_key(current, key),
+                )
+            )
+        # Deleted rows
+        for key, values in previous.rows.items():
+            if key in current.rows:
+                continue
+            events.append(
+                WriteEvent(
+                    ts=0.0,
+                    request_id=request_id,
+                    principal=principal,
+                    method=method,
+                    path=path,
+                    table=table,
+                    row_id=key,
+                    columns={column: None for column in values},
+                    source_fields=set(source_fields or ()),
+                    row_owner=_owner(values),
+                    row_key=_row_key(previous, key),
+                )
+            )
+    return events
 
 
 def _canonical_identity(values: tuple[str, ...]) -> str:

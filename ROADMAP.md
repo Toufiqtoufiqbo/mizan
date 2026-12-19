@@ -153,12 +153,28 @@ them a false positive on every successful request.
 ## Next (v0.4 - the second user)
 
 - [ ] **A second, external user**: the self-scan proves the tool works on us;
-      it does not prove it works on somebody else's codebase
+      it does not prove it works on somebody else's codebase. The Django REST
+      Framework fixture is independently implemented but still authored in this
+      repository, so it does not close this item.
 - [ ] **Triage format**: SARIF and a pull-request comment, so findings land in
       the workflow the team already uses
-- [ ] **The corpus across stacks**: the Flask fixture is the second stack;
-      a FastAPI and an Express application follow, with a manifest so third
-      parties can add cases
+- [x] **The corpus across stacks**: Flask, FastAPI, Express and Django REST
+      Framework + PostgreSQL fixtures, with `mizan-validation.json` so third
+      parties can add cases without code changes
+
+## 1.1 (in progress - external validation)
+
+- [x] Validation harness hardening: strict manifests, manifest extension with
+      explicit identities/roles, fail-closed credentials, conclusive gate and
+      finding replay, spec source/path checks
+- [x] Django REST Framework + PostgreSQL external fixture with snapshot-diff
+      attribution and replay of every confirmed finding
+- [x] External validation benchmark report (4 applications x 4 variants)
+- [ ] Independent external adopter and review (v0.4 second user)
+- [ ] Further engine extraction with golden tests and CLI/Twin integration
+      coverage (Target extraction, the L2/L3 golden snapshot and CLI validation
+      coverage landed in Phase 2; further extraction continues in the next
+      iteration)
 ## Later (v0.3 - the rest of the laws)
 
 - [ ] **L6** - OpenAPI `maxItems` input bounds and remaining bounded-counter

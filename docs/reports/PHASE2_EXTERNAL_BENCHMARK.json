@@ -1,0 +1,805 @@
+{
+  "benchmark": "external_validation",
+  "budget": 60,
+  "variants": [
+    "clean",
+    "read",
+    "write",
+    "both"
+  ],
+  "environment": {
+    "generated_at": "2026-12-19T11:33:38.774778+00:00",
+    "commit": "902d4e7a34e81d4a02b46225fb89b90a944795ae",
+    "worktree_dirty": false,
+    "python": "3.12.16",
+    "platform": "Windows-10-10.0.19045-SP0",
+    "machine": "AMD64",
+    "cpu_count": 4,
+    "node": "v26.15.0",
+    "postgres": "PostgreSQL 16.2 on x86_64-pc-mingw64, compiled by gcc.exe (x86_64-posix-seh-rev2, Built by MinGW-W64 project) 12.2.0, 64-bit",
+    "frameworks": {
+      "flask": "3.1.3",
+      "fastapi": "0.168.1",
+      "express": "4.21.2",
+      "django": "5.2.20",
+      "djangorestframework": "3.18.3",
+      "psycopg": "3.3.10",
+      "pgserver": "0.1.4"
+    }
+  },
+  "scenarios": [
+    {
+      "application": "flask",
+      "display": "Flask",
+      "variant": "clean",
+      "outcome": "expected",
+      "verdict": "CLEAN",
+      "expected_verdict": "CLEAN",
+      "verdict_matches": true,
+      "expected_findings": [],
+      "observed_findings": [],
+      "finding_count": 0,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": null,
+      "recall": null,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 3,
+        "total": 12,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 1.701,
+      "peak_memory_bytes": 50319360,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 10,
+        "replays": [],
+        "replay_succeeded": 0,
+        "replay_attempted": 0
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "flask",
+      "display": "Flask",
+      "variant": "read",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2"
+      ],
+      "observed_findings": [
+        "L2"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 3,
+        "total": 12,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 1.941,
+      "peak_memory_bytes": 50458624,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 10,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-78587777dbbe",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "flask",
+      "display": "Flask",
+      "variant": "write",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L3"
+      ],
+      "observed_findings": [
+        "L3"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 3,
+        "total": 12,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 1.543,
+      "peak_memory_bytes": 50593792,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 10,
+        "replays": [
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "orders:1",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "flask",
+      "display": "Flask",
+      "variant": "both",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2",
+        "L3"
+      ],
+      "observed_findings": [
+        "L2",
+        "L3"
+      ],
+      "finding_count": 2,
+      "true_positives": 2,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 3,
+        "total": 12,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 2.102,
+      "peak_memory_bytes": 50405376,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 10,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-c125e79ee6a8",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          },
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "orders:1",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 2,
+        "replay_attempted": 2
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "fastapi",
+      "display": "FastAPI",
+      "variant": "clean",
+      "outcome": "expected",
+      "verdict": "CLEAN",
+      "expected_verdict": "CLEAN",
+      "verdict_matches": true,
+      "expected_findings": [],
+      "observed_findings": [],
+      "finding_count": 0,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": null,
+      "recall": null,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 2.733,
+      "peak_memory_bytes": 53325824,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [],
+        "replay_succeeded": 0,
+        "replay_attempted": 0
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "fastapi",
+      "display": "FastAPI",
+      "variant": "read",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2"
+      ],
+      "observed_findings": [
+        "L2"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 2.206,
+      "peak_memory_bytes": 53686272,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-820833f2a1b9",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "fastapi",
+      "display": "FastAPI",
+      "variant": "write",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L3"
+      ],
+      "observed_findings": [
+        "L3"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 2.05,
+      "peak_memory_bytes": 53260288,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "orders:3",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "fastapi",
+      "display": "FastAPI",
+      "variant": "both",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2",
+        "L3"
+      ],
+      "observed_findings": [
+        "L2",
+        "L3"
+      ],
+      "finding_count": 2,
+      "true_positives": 2,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 2.177,
+      "peak_memory_bytes": 53309440,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-7d7902364bf6",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          },
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "orders:3",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 2,
+        "replay_attempted": 2
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "express",
+      "display": "Express",
+      "variant": "clean",
+      "outcome": "expected",
+      "verdict": "CLEAN",
+      "expected_verdict": "CLEAN",
+      "verdict_matches": true,
+      "expected_findings": [],
+      "observed_findings": [],
+      "finding_count": 0,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": null,
+      "recall": null,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 1.638,
+      "peak_memory_bytes": 52383744,
+      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [],
+        "replay_succeeded": 0,
+        "replay_attempted": 0
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "express",
+      "display": "Express",
+      "variant": "read",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2"
+      ],
+      "observed_findings": [
+        "L2"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 1.551,
+      "peak_memory_bytes": 51863552,
+      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-bd75b3c96630",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "express",
+      "display": "Express",
+      "variant": "write",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L3"
+      ],
+      "observed_findings": [
+        "L3"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 1.652,
+      "peak_memory_bytes": 52281344,
+      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "orders:3",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "express",
+      "display": "Express",
+      "variant": "both",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2",
+        "L3"
+      ],
+      "observed_findings": [
+        "L2",
+        "L3"
+      ],
+      "finding_count": 2,
+      "true_positives": 2,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 8,
+        "attack": 3,
+        "total": 13,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 1.62,
+      "peak_memory_bytes": 52080640,
+      "peak_memory_note": "the peak working set reported by the Windows kernel",
+      "building": {
+        "traffic_lines": 11,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-8e6eb05db5d0",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          },
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "orders:3",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 2,
+        "replay_attempted": 2
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "django",
+      "display": "Django REST Framework",
+      "variant": "clean",
+      "outcome": "expected",
+      "verdict": "CLEAN",
+      "expected_verdict": "CLEAN",
+      "verdict_matches": true,
+      "expected_findings": [],
+      "observed_findings": [],
+      "finding_count": 0,
+      "true_positives": 0,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": null,
+      "recall": null,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 5,
+        "total": 14,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 16.818,
+      "peak_memory_bytes": 68603904,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 12,
+        "replays": [],
+        "replay_succeeded": 0,
+        "replay_attempted": 0
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "django",
+      "display": "Django REST Framework",
+      "variant": "read",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2"
+      ],
+      "observed_findings": [
+        "L2"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 5,
+        "total": 14,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 16.896,
+      "peak_memory_bytes": 68337664,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 12,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-fde475e9e46b",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "django",
+      "display": "Django REST Framework",
+      "variant": "write",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L3"
+      ],
+      "observed_findings": [
+        "L3"
+      ],
+      "finding_count": 1,
+      "true_positives": 1,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 5,
+        "total": 14,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 16.653,
+      "peak_memory_bytes": 68231168,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 12,
+        "replays": [
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "public.store_order:ord-e28ddceb4a84",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 1,
+        "replay_attempted": 1
+      },
+      "setup_error": null,
+      "error": null
+    },
+    {
+      "application": "django",
+      "display": "Django REST Framework",
+      "variant": "both",
+      "outcome": "expected",
+      "verdict": "FINDINGS",
+      "expected_verdict": "FINDINGS",
+      "verdict_matches": true,
+      "expected_findings": [
+        "L2",
+        "L3"
+      ],
+      "observed_findings": [
+        "L2",
+        "L3"
+      ],
+      "finding_count": 2,
+      "true_positives": 2,
+      "false_positives": 0,
+      "false_negatives": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "requests": {
+        "bootstrap": 2,
+        "learning": 7,
+        "attack": 5,
+        "total": 14,
+        "budget": 60,
+        "budget_exhausted": false
+      },
+      "runtime_seconds": 18.367,
+      "peak_memory_bytes": 68448256,
+      "peak_memory_note": "sum of the peak working sets of the application process tree (2 processes, including launchers) - an upper bound",
+      "building": {
+        "traffic_lines": 12,
+        "replays": [
+          {
+            "law": "L2",
+            "principal": "bob",
+            "resource": "orders:ord-cdea11696a41",
+            "reproduced": true,
+            "detail": "the unauthorized read returned the object"
+          },
+          {
+            "law": "L3",
+            "principal": "bob",
+            "resource": "public.store_order:ord-cdea11696a41",
+            "reproduced": true,
+            "detail": "the write persisted (readback HTTP 200)"
+          }
+        ],
+        "replay_succeeded": 2,
+        "replay_attempted": 2
+      },
+      "setup_error": null,
+      "error": null
+    }
+  ],
+  "totals": {
+    "scenarios": 16,
+    "scenarios_expected": 16,
+    "scenarios_unexpected": 0,
+    "scenarios_error": 0,
+    "true_positives": 16,
+    "false_positives": 0,
+    "false_negatives": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "replay_attempted": 16,
+    "replay_succeeded": 16,
+    "replay_success_rate": 1.0,
+    "requests_total": 208,
+    "runtime_seconds_total": 91.648,
+    "runtime_seconds_median": 2.102
+  }
+}

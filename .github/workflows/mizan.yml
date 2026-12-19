@@ -180,7 +180,7 @@ jobs:
       - name: PostgreSQL L4/L6 law expansion (evidence-backed contracts)
         run: |
           set -o pipefail
-          python -m pytest -q tests/test_pg_l4_l6.py tests/test_pg_relationship_global.py -m postgres_integration -rs --tb=short | tee law.txt
+          python -m pytest -q tests/test_pg_l4_l6.py tests/test_pg_relationship_global.py tests/test_postgres_snapshot_attribution.py -m postgres_integration -rs --tb=short | tee law.txt
           if grep -q "skipped" law.txt; then
             echo "::error::PostgreSQL law expansion tests were skipped"
             exit 1
@@ -363,9 +363,12 @@ jobs:
       - name: The expected behaviour, spelled out
         run: python -m mizan.cli validate tests/fixtures/external_apps/flask_store
 
+      - name: The Django REST Framework + PostgreSQL fixture suite
+        run: python -m pytest -q tests/test_django_validation.py
+
       - name: The gate must not skip
         run: |
-          python -m pytest tests/test_external_validation.py -rs --tb=no -q | tee out.txt
+          python -m pytest tests/test_external_validation.py tests/test_django_validation.py -rs --tb=no -q | tee out.txt
           if grep -q "skipped" out.txt; then
             echo "::error::the independent validation was skipped"
             exit 1
@@ -418,6 +421,9 @@ jobs:
 
       - name: The Express fixture suite
         run: python -m pytest -q tests/test_express_validation.py
+
+      - name: External validation benchmark (four applications)
+        run: python -m benchmarks.external_validation.run --json "$RUNNER_TEMP/external-validation.json" --markdown "$RUNNER_TEMP/external-validation.md"
 
       - name: No skipped tests in the cross-framework gate
         run: |

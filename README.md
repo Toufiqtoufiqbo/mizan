@@ -276,6 +276,16 @@ owner and the reproduction - and the reproduction is the request that was
 actually sent, verified by replaying it. The gate is a CI stage, and it fails
 when the suite is skipped or when a variant reports a law it should not.
 
+The same harness also runs independently implemented fixtures in FastAPI,
+Express and Django REST Framework on a disposable PostgreSQL database. A
+fixture can declare everything through `mizan-validation.json` (launch command,
+OpenAPI source, expected variants, explicit identities and their roles, and
+the database backend) without changing the validation code. Malformed or
+unreadable manifests are setup errors; they never silently fall back to the
+default variant matrix. The current external validation report is
+`docs/reports/PHASE2_EXTERNAL_VALIDATION_REPORT.md`, with raw benchmark results
+in `docs/reports/PHASE2_EXTERNAL_BENCHMARK.md`.
+
 Testing somebody else's application is what exposed six real defects in the
 engine - among them a false positive on every successful request, and a blind
 spot against applications that do not use JWTs. The historical validation
@@ -746,6 +756,12 @@ violation is confirmed from persisted database evidence (see
 `tests/test_pg_l4_l6.py`). It does not mean every possible authority field or
 bound is covered: the declaration must name the field or invariant, its source
 and its confidence. A field name alone is never evidence.
+
+External validation status (Phase 2): the `mizan validate` harness was run
+against the independent Django REST Framework + PostgreSQL fixture (plus Flask,
+FastAPI and Express) for L2/L3 variants; see
+`docs/reports/PHASE2_EXTERNAL_VALIDATION_REPORT.md`. The fixture is
+author-maintained, and L1/L4–L7 are not yet part of an external variant matrix.
 
 The 1.0.0 extensions follow the same evidence rule: relationship grants and
 global bounds are integration-tested on SQLite and PostgreSQL

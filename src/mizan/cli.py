@@ -739,9 +739,12 @@ def validate(application: str, budget: int) -> None:
     produce the expected one. This is how Mizan is checked against code it did
     not write.
     """
-    from mizan.validation import validate_application
+    from mizan.validation import ValidationManifestError, validate_application
 
-    result = validate_application(application, budget=budget)
+    try:
+        result = validate_application(application, budget=budget)
+    except ValidationManifestError as exc:
+        raise click.ClickException(f"validation manifest error: {exc}") from exc
     for variant, data in result["variants"].items():
         click.echo(f"{variant}:")
         click.echo(f"  findings: {data['finding_count']}")

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "identity": {"endpoint": "/me", "field": "id"},
+  "ownership": {
+    "orders": {"source": "database_foreign_key", "column": "owner_id", "table": "store_order"}
+  }
+}

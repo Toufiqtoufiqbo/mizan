@@ -34,7 +34,9 @@ from mizan.attribution import (
     DatabaseSchema,
     ForeignKey,
     TableSchema,
+    TableSnapshot,
     _canonical_identity,
+    diff_snapshots,
 )
 from mizan.core import UNKNOWN_PRINCIPAL
 from mizan.postgres_audit import PostgresAuditor, qualified_name
@@ -389,3 +391,76 @@ class PostgresAttributor:
                 return {}
             return dict(loaded) if isinstance(loaded, dict) else {}
         return {}
+
+
+class PostgresSnapshotAttributor(PostgresAttributor):
+    """PostgreSQL attribution by comparing table snapshots around a request.
+
+    It needs no audit table, no trigger and no cooperation from the
+    application: the tables are read before and after the request and the
+    difference is attributed to the requesting principal. This is the same
+    model as ``SqliteAttributor``; it exists for independently maintained
+    PostgreSQL applications that should not be instrumented for Mizan.
+    """
+
+    request_header = ""
+
+    def __init__(
+        self,
+        dsn: str,
+        *,
+        schemas: tuple[str, ...] | list[str] = ("public",),
+        connect_timeout: int = 15,
+    ) -> None:
+        import psycopg
+
+        connection = psycopg.connect(dsn, autocommit=True, connect_timeout=connect_timeout)
+        super().__init__(connection, schemas=schemas, audit_schema=schemas[0])
+
+    def _require_installed(self) -> None:
+        """No audit table is required for snapshot diffing."""
+        return None
+
+    def snapshot(self, *, principal: str = "", request_id: str = "") -> dict[str, TableSnapshot]:
+        schema = self.schema()
+        snapshots: dict[str, TableSnapshot] = {}
+        for key, declared in schema.tables.items():
+            primary_key = declared.primary_key
+            if not primary_key:
+                continue
+            table_snapshot = TableSnapshot(name=key, rows={}, keys={})
+            for row in self.rows(key):
+                if any(column not in row for column in primary_key):
+                    continue
+                identity = tuple(str(row[column]) for column in primary_key)
+                row_id = _canonical_identity(identity)
+                table_snapshot.rows[row_id] = dict(row)
+                table_snapshot.keys[row_id] = identity
+            snapshots[key] = table_snapshot
+        return snapshots
+
+    def diff(
+        self,
+        before: Any,
+        *,
+        principal: str,
+        method: str,
+        path: str,
+        request_id: str = "",
+        source_fields: set[str] | None = None,
+    ) -> list[WriteEvent]:
+        if not isinstance(before, dict):
+            raise AttributionUnavailable("a snapshot diff requires the snapshot returned by snapshot()")
+        return diff_snapshots(
+            before,
+            self.snapshot(),
+            principal=principal,
+            method=method,
+            path=path,
+            request_id=request_id,
+            source_fields=source_fields,
+        )
+
+    def close(self) -> None:
+        if self.connection is not None and not self.connection.closed:
+            self.connection.close()

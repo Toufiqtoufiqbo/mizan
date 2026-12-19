@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "launch": {
+    "command": ["{python}", "{fixture}/run.py", "--port", "{port}"],
+    "environment": {
+      "DJANGO_SETTINGS_MODULE": "store_project.settings",
+      "MIZAN_APP_VARIANT": "{variant}",
+      "PYTHONPATH": "{fixture}"
+    },
+    "health_path": "/health",
+    "health_timeout": 60,
+    "database": {
+      "backend": "postgres",
+      "env": "MIZAN_APP_DATABASE_URL",
+      "schema": "public"
+    }
+  },
+  "spec": {"kind": "file", "path": "{fixture}/openapi.json"},
+  "variants": {
+    "clean": [],
+    "read": ["L2"],
+    "write": ["L3"],
+    "both": ["L2", "L3"]
+  },
+  "identities": {
+    "alice": {"username": "alice", "password": "alice-secret", "roles": ["user"]},
+    "bob": {"username": "bob", "password": "bob-secret", "roles": ["user"]},
+    "root": {"username": "root", "password": "root-secret", "roles": ["admin"]}
+  },
+  "required_identities": ["alice", "bob"]
+}
