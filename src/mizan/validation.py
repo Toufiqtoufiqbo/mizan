@@ -1107,12 +1107,17 @@ def replay_finding(
     tokens: dict[str, str],
     *,
     auth: AuthContract | None = None,
+    attributor: Any | None = None,
+    restore: Any | None = None,
 ) -> dict[str, Any]:
     """Replay one finding's decisive request against the running application.
 
     Returns a secret-free record: law, principal, resource, whether the
-    violation reproduced, and a short detail. Only the request step and an
-    owner readback (for L3) are sent; no probe or artifact from Mizan is used.
+    violation reproduced, and a short detail. For L3 the effect is verified by
+    the owner's HTTP readback when that representation exists, or by an
+    attributed before/after database diff through the existing attributor when
+    the server exposes no readable representation (204/empty response or a
+    write-only credential field). A missing confirmation is never a success.
     """
     import requests
 
@@ -1144,6 +1149,21 @@ def replay_finding(
     contract = auth or AuthContract()
     body = step.get("body")
     headers = contract.headers(tokens[principal])
+    replay_events: list[Any] = []
+    before_snapshot: Any = None
+    use_db_diff = law == "L3" and attributor is not None
+    if use_db_diff and callable(restore):
+        try:
+            restore()
+        except Exception as exc:
+            record["detail"] = f"replay baseline restore failed: {type(exc).__name__}"
+            return record
+    if use_db_diff:
+        try:
+            before_snapshot = attributor.snapshot(principal=principal, request_id="replay")
+        except Exception as exc:
+            record["detail"] = f"replay database snapshot failed: {type(exc).__name__}"
+            return record
     try:
         response = requests.request(
             method,
@@ -1155,8 +1175,31 @@ def replay_finding(
     except Exception as exc:
         record["detail"] = f"replay request failed: {type(exc).__name__}"
         return record
+    if use_db_diff:
+        try:
+            replay_events = attributor.diff(
+                before_snapshot,
+                principal=principal,
+                method=method,
+                path=urlsplit(base_url.rstrip("/") + path).path,
+                request_id="replay",
+                source_fields=set(body) if isinstance(body, dict) else set(),
+            )
+        except Exception as exc:
+            record["detail"] = f"replay database diff failed: {type(exc).__name__}"
+            if callable(restore):
+                try:
+                    restore()
+                except Exception:
+                    pass
+            return record
     if not (200 <= response.status_code < 300):
         record["detail"] = f"replay answered HTTP {response.status_code}"
+        if callable(restore) and use_db_diff:
+            try:
+                restore()
+            except Exception:
+                pass
         return record
     try:
         payload = response.json()
@@ -1171,7 +1214,8 @@ def replay_finding(
         record["detail"] = "the unauthorized read returned the object" if reproduced else "the object was not returned"
         return record
 
-    # L3: verify the persisted value by reading the resource back as its owner.
+    # L3: verify the persisted value by reading the resource back as its owner,
+    # or by an attributed database diff when no readable representation exists.
     owner = evidence.get("owner") or evidence.get("row_owner")
     readback_payload: Any = None
     readback_status: int | None = None
@@ -1207,12 +1251,44 @@ def replay_finding(
         persisted = all(_payload_contains(payload, value) for value in expected_changes.values())
     else:
         persisted = False
+    database_confirmed = False
+    if not persisted and use_db_diff:
+        expected_table = str(event.get("table") or "")
+        expected_row = str(event.get("row_key") or event.get("row_id") or "")
+        expected_columns = set(event.get("columns") or {}) or set(evidence.get("columns") or [])
+        for changed_event in replay_events:
+            if changed_event.principal != principal or changed_event.attribution != "confirmed":
+                continue
+            if expected_table and changed_event.table != expected_table:
+                continue
+            changed_row = str(changed_event.row_key or changed_event.row_id)
+            if expected_row and changed_row != expected_row:
+                continue
+            changed_columns = set(changed_event.columns)
+            if expected_columns and not expected_columns.issubset(changed_columns):
+                continue
+            if not expected_columns and not changed_columns:
+                continue
+            database_confirmed = True
+            break
+        persisted = database_confirmed
     record["reproduced"] = bool(persisted)
-    record["detail"] = (
-        f"the write persisted (readback HTTP {readback_status})"
-        if persisted
-        else f"the write was not confirmed by readback (HTTP {readback_status})"
-    )
+    if database_confirmed:
+        record["detail"] = (
+            f"the write persisted in database table {event.get('table')!r} "
+            f"(row {event.get('row_key') or event.get('row_id')!r}); no HTTP readback was required"
+        )
+    else:
+        record["detail"] = (
+            f"the write persisted (readback HTTP {readback_status})"
+            if persisted
+            else f"the write was not confirmed by readback (HTTP {readback_status}) or database diff"
+        )
+    if callable(restore) and use_db_diff:
+        try:
+            restore()
+        except Exception:
+            pass
     return record
 
 
@@ -1567,6 +1643,9 @@ def scan_application(
         )
 
         engine.learn()
+        # Capture the learned state before any probe mutates it. Every probe
+        # restores this baseline, and replay can reproduce a write from it.
+        twin.snapshot()
         violations = engine.attack()
         accounting.attack = engine.requests
         accounting.budget_exhausted = accounting.budget_exhausted or engine.budget_exhausted
@@ -1588,7 +1667,15 @@ def scan_application(
         result.findings = [violation.to_dict() for violation in violations]
         if replay_findings:
             result.replays = [
-                replay_finding(finding, twin.base_url, tokens, auth=auth_contract) for finding in result.findings
+                replay_finding(
+                    finding,
+                    twin.base_url,
+                    tokens,
+                    auth=auth_contract,
+                    attributor=attributor,
+                    restore=twin.restore,
+                )
+                for finding in result.findings
             ]
 
         result.traffic_lines = (

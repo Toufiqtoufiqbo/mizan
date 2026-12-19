@@ -1,0 +1,4 @@
+{
+  "version": 1,
+  "identity": {"endpoint": "/me", "field": "data.username"}
+}

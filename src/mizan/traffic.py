@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from mizan.core import Principal, Resource, actions_for
+from mizan.engine_helpers import is_version_segment
 
 _ID_SEGMENT = re.compile(
     r"""
@@ -37,7 +38,7 @@ def to_template(path: str) -> str:
         if index == 0:
             out.append(part)
             continue
-        if _ID_SEGMENT.match(part):
+        if not is_version_segment(part) and _ID_SEGMENT.match(part):
             out.append("{id}")
         else:
             out.append(part)
@@ -230,13 +231,17 @@ def infer_resource(
     resource_type = None
     if placeholders:
         # The collection the object belongs to: `/scans/{id}/findings` is a
-        # finding, `/orders/{id}` is an order.
+        # finding, `/orders/{id}` is an order. Walk back over a literal API
+        # version segment so `/books/v1/{id}` is a book, not a `v1`.
         after = placeholders[-1] + 1
         if after < len(segments):
             resource_type = segments[after]
-        elif placeholders[-1] > 0:
-            # `/scans/{id}/findings/{id}` is a finding, not a scan.
-            resource_type = segments[placeholders[-1] - 1]
+        else:
+            index = placeholders[-1] - 1
+            while index >= 0 and is_version_segment(segments[index]):
+                index -= 1
+            if index >= 0:
+                resource_type = segments[index]
     else:
         resource_type = segments[-1] if segments else None
         # `/users/me` describes the `users` collection, not a `me` resource.

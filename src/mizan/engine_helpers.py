@@ -7,6 +7,7 @@ the engine smaller and lets each rule be unit-tested directly.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from mizan.core import Violation
@@ -44,9 +45,34 @@ def contains_object(payload: Any, resource_id: str | None) -> bool:
 
 
 def normalize_path(path: str, identifiers: set[str]) -> str:
-    """Replace the known identifiers in a path with a placeholder."""
+    """Replace the known identifiers in a path with a placeholder.
+
+    Literal API version segments (``v1``, ``v2``, ``v1.0``) are never treated
+    as identifiers even if a value happens to be named like one.
+    """
     parts = path.split("/")
-    return "/".join("{id}" if part in identifiers else part for part in parts)
+    return "/".join("{id}" if part in identifiers and not is_version_segment(part) else part for part in parts)
+
+
+_VERSION_SEGMENT = re.compile(r"^[vV]\d+(?:\.\d+)*$")
+
+
+def is_version_segment(segment: str) -> bool:
+    """Whether a path segment is a conventional API version prefix (e.g. v1)."""
+    return bool(_VERSION_SEGMENT.match(segment))
+
+
+def collection_type_hint(template: str) -> str | None:
+    """The collection segment that owns the first ``{id}`` in a path template.
+
+    Walks back over conventional version segments so ``/books/v1/{id}`` yields
+    ``books`` rather than ``v1``. Existing unversioned templates are unchanged.
+    """
+    prefix = template.split("{id}")[0].rstrip("/")
+    segments = [segment for segment in prefix.split("/") if segment]
+    while segments and is_version_segment(segments[-1]):
+        segments.pop()
+    return segments[-1] if segments else None
 
 
 def identifiers_in(payload: Any, depth: int = 0) -> list[str]:

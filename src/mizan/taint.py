@@ -27,6 +27,52 @@ from mizan.core import (
 )
 from mizan.tokens import mask_authorization
 
+_SENSITIVE_FIELD_MARKERS = (
+    "password",
+    "passwd",
+    "passphrase",
+    "secret",
+    "token",
+    "credential",
+    "apikey",
+    "privatekey",
+)
+
+
+def is_sensitive_field(name: Any) -> bool:
+    """Whether a request/row field carries a credential-like value."""
+    normalized = re.sub(r"[^a-z0-9]", "", str(name).lower())
+    return any(marker in normalized for marker in _SENSITIVE_FIELD_MARKERS)
+
+
+def redact_sensitive_values(payload: Any) -> Any:
+    """Copy a payload with credential-like values replaced by a marker.
+
+    Column/field names stay visible so evidence and replay can still identify
+    what changed; only the plaintext value is withheld.
+    """
+    if isinstance(payload, dict):
+        result: dict[str, Any] = {}
+        for key, value in payload.items():
+            if is_sensitive_field(key) and not isinstance(value, bool) and value is not None:
+                result[str(key)] = "[REDACTED]"
+            else:
+                result[str(key)] = redact_sensitive_values(value)
+        return result
+    if isinstance(payload, list):
+        return [redact_sensitive_values(item) for item in payload]
+    return payload
+
+
+def redacted_event_dict(event: WriteEvent) -> dict[str, Any]:
+    """Serialize a write event without plaintext credential-like columns."""
+    data = event.to_dict()
+    columns = data.get("columns")
+    if isinstance(columns, dict):
+        data["columns"] = redact_sensitive_values(columns)
+    return data
+
+
 # --------------------------------------------------------------------------- #
 # Events
 # --------------------------------------------------------------------------- #
@@ -469,7 +515,7 @@ class TaintAnalyzer:
             action=event.action,
             evidence={
                 "owner": owner,
-                "event": event.to_dict(),
+                "event": redacted_event_dict(event),
                 "columns": sorted(event.columns),
                 "resource_mapping": {
                     "database_table": event.table,
@@ -489,7 +535,7 @@ class TaintAnalyzer:
                 {"Authorization": f"Bearer {principal.token}"} if principal.token else {},
                 principal.id,
             ),
-            body=event.method_args.get("body"),
+            body=redact_sensitive_values(event.method_args.get("body")),
             note="the write that tainted the row",
         )
 
@@ -516,7 +562,7 @@ class TaintAnalyzer:
                 resource=resource.key,
                 action=event.action,
                 evidence={
-                    "event": event.to_dict(),
+                    "event": redacted_event_dict(event),
                     "row_owner": resource.owner,
                     "columns": sorted(event.columns),
                 },
@@ -605,9 +651,9 @@ class TaintAnalyzer:
                         resource=resource.key,
                         action=event.action,
                         evidence={
-                            "event": event.to_dict(),
+                            "event": redacted_event_dict(event),
                             "column": column,
-                            "value": value,
+                            "value": "[REDACTED]" if is_sensitive_field(column) else value,
                             "client_supplied": column in event.source_fields,
                         },
                         steps=[self._step(event, principal)],
@@ -634,7 +680,7 @@ class TaintAnalyzer:
                         principal=principal.id,
                         resource=resource.key,
                         action=event.action,
-                        evidence={"event": event.to_dict(), "column": column},
+                        evidence={"event": redacted_event_dict(event), "column": column},
                     )
                 )
         return violations
