@@ -3,6 +3,9 @@
 Date: 2026-12-19
 Working branch: `phase3.1/l3-write-authorization-soundness`
 Implementation commit: `03e134b8992d3bb678d7cd41b9ead4746e323f54`
+Evaluation/docs commit: `9ef5a1312127e23861dbb0fe1d63515a77f0d9c6`
+Draft follow-up PR: https://github.com/Toufiqtoufiqbo/mizan/pull/25
+(stacked on PR #24; PR #24 is unchanged and nothing is merged into `main`).
 Baseline branch: `phase3/independent-adoption-readiness` at
 `31e40f507ac398a454e26fd7f6597cb03ecbb2e0` (PR #24; all mandatory CI jobs
 successful, run `50498963602`, head verified unchanged before branching).
