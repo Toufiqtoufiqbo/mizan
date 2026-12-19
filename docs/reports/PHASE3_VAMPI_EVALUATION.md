@@ -1,8 +1,10 @@
-# Phase 3 — independent external application evaluation: VAmPI
+# Phase 3.1 - independent external application evaluation: VAmPI
 
-Generated: 2026-12-19T14:18:25.283564+00:00
-Mīzān commit: `20a0693845904962ab5a490c8e2414f71dd00816`
+Generated: 2026-12-19T16:18:25.600944+00:00
+Mīzān commit: `03e134b8992d3bb678d7cd41b9ead4746e323f54`
 Budget per scan: 60 requests
+
+Relationship contract metadata: `mizan-relationships.json` (sha256 `26086d3d71c06fe467cc650723146ecf923d2da95ca18c11f8c964c06274caad`)
 
 ## Target identity
 
@@ -46,22 +48,22 @@ No target source file was modified. Mīzān configuration (launch/auth contract,
 | secure | secure-password-write | alice -> bob (bob) | `PUT /users/v1/bob/password` | write | deny cross-user write (the caller's own password may change) | unsupported/not expected | False | not detected | TN | — |
 | vulnerable | vulnerable-book-read | alice -> bob-vampi-book-1 (bob) | `GET /books/v1/bob-vampi-book-1` | read | allow | L2 | True | violation detected | TP | True |
 | vulnerable | vulnerable-book-read-reverse | bob -> alice-vampi-book-1 (alice) | `GET /books/v1/alice-vampi-book-1` | read | allow | L2 | True | violation detected | TP | True |
-| vulnerable | vulnerable-password-write | alice -> bob (bob) | `PUT /users/v1/bob/password` | write | allow | L3 | True | not detected | FN | — |
+| vulnerable | vulnerable-password-write | alice -> bob (bob) | `PUT /users/v1/bob/password` | write | allow | L3 | True | violation detected | TP | True |
 
 ## Scoped raw counts
 
 | Metric | Value |
 |---|---|
-| TP | 2 |
+| TP | 3 |
 | FP | 0 |
-| FN | 1 |
+| FN | 0 |
 | TN | 3 |
 | Unexpected findings | 0 |
 | Precision | NOT COMPUTED (NOT COMPUTED: the ground-truth matrix is scoped and incomplete for the whole application.) |
 | Recall | NOT COMPUTED (NOT COMPUTED: the ground-truth matrix is scoped and incomplete for the whole application.) |
-| Replay success | 2/2 |
-| Requests (bootstrap/learning/attack/total) | 4/42/6/52 |
-| Runtime total | 16.789 s |
+| Replay success | 3/3 |
+| Requests (bootstrap/learning/attack/total) | 4/42/14/60 |
+| Runtime total | 8.921 s |
 | Unresolved checks + unconfirmed owner hints | 0 |
 | Inconclusive variants | 0 |
 | Error variants | 0 |
@@ -70,15 +72,15 @@ No target source file was modified. Mīzān configuration (launch/auth contract,
 
 | Variant | Ground truth verified | Verdict | Findings | Observed laws | Requests (b/l/a) | Runtime (s) | App tree peak memory | Replay | Inconclusive checks | Unconfirmed owner hints |
 |---|---|---|---|---|---|---|---|---|---|---|
-| secure | True | CLEAN | 0 | none | 25 (2/21/2) | 6.39 | 136.4 MiB | 0/0 | 0 | 0 |
-| vulnerable | True | FINDINGS | 2 | L2 | 27 (2/21/4) | 10.40 | 135.8 MiB | 2/2 | 0 | 0 |
+| secure | True | CLEAN | 0 | none | 29 (2/21/6) | 4.41 | 136.2 MiB | 0/0 | 0 | 0 |
+| vulnerable | True | FINDINGS | 3 | L2, L3 | 31 (2/21/8) | 4.51 | 136.3 MiB | 3/3 | 0 | 0 |
 
 ## Request coverage and per-law decisions
 
 | Variant | Resources discovered / owned | Probe candidates / executed | Meaningful | L2 eligible/attempted/resolved/findings | L3 eligible/attempted/resolved/findings | Unresolved checks | Identity anchors unresolved |
 |---|---|---|---|---|---|---|---|
-| secure | 3 / 1 | 2 / 1 | True | 1/1/1/0 | 0/0/0/0 | 0 | 2 |
-| vulnerable | 4 / 2 | 3 / 1 | True | 2/2/2/2 | 0/0/0/0 | 0 | 2 |
+| secure | 3 / 1 | 3 / 2 | True | 1/1/1/0 | 2/2/2/0 | 0 | 0 |
+| vulnerable | 4 / 2 | 4 / 2 | True | 2/2/2/2 | 1/1/1/1 | 0 | 0 |
 
 ### Ground-truth verification details
 
@@ -93,9 +95,10 @@ No target source file was modified. Mīzān configuration (launch/auth contract,
 
 #### vulnerable
 
-- `L2`: principal `bob`, resource `{id}:alice-vampi-book-1`, action `read` — bob read an object owned by alice
-- `L2`: principal `alice`, resource `{id}:bob-vampi-book-1`, action `read` — alice read an object owned by bob
-- Replays: [{"law": "L2", "principal": "bob", "resource": "{id}:alice-vampi-book-1", "reproduced": true, "detail": "the unauthorized read returned the object"}, {"law": "L2", "principal": "alice", "resource": "{id}:bob-vampi-book-1", "reproduced": true, "detail": "the unauthorized read returned the object"}]
+- `L2`: principal `bob`, resource `books:alice-vampi-book-1`, action `read` — bob read an object owned by alice
+- `L2`: principal `alice`, resource `books:bob-vampi-book-1`, action `read` — alice read an object owned by bob
+- `L3`: principal `alice`, resource `users:2`, action `write` — alice wrote into an object owned by bob
+- Replays: [{"law": "L2", "principal": "bob", "resource": "books:alice-vampi-book-1", "reproduced": true, "detail": "the unauthorized read returned the object"}, {"law": "L2", "principal": "alice", "resource": "books:bob-vampi-book-1", "reproduced": true, "detail": "the unauthorized read returned the object"}, {"law": "L3", "principal": "alice", "resource": "users:2", "reproduced": true, "detail": "the write persisted in database table 'users' (row '2'); no HTTP readback was required"}]
 
 ## Not evaluated / limitations
 
@@ -108,9 +111,9 @@ No target source file was modified. Mīzān configuration (launch/auth contract,
 - Precision and recall are therefore reported as NOT COMPUTED rather than derived from an incomplete ground truth.
 - L1 and L4-L7 are NOT EVALUATED for VAmPI.
 - The target is run locally against a disposable copy and disposable SQLite database with generated test credentials.
-- No relationship contract was supplied for VAmPI; the nested /me identity response is not anchored (coverage reports identity_anchors_unresolved=2), but book ownership is confirmed from the explicit response owner field and both L2 findings replay successfully.
+- The evaluation supplied only the generic identity declaration (`/me`, `data.username`); it declares no ownership columns or sharing grants. Identity-row write ownership is conservative (only observed cross-identity write principals are replayed), and public profile reads are not inferred as L2 ownership.
 
-In particular, the vulnerable-mode password-update endpoint is a real L3 cross-user write in VAmPI, but Mīzān's L3 probe requires an owned resource identifier/ownership mapping that this endpoint does not expose in its response; the result is recorded as a false negative rather than forced through an application-specific rule.
+The vulnerable-mode password update is detected generically: learning observed the 204 write path, natural-key mapping resolved `username` to the numeric account row, the declared identity anchor established the victim principal's write ownership, before/after database attribution confirmed the mutation, and replay confirmed the same table/row/column change without an HTTP readback. Without the identity declaration the endpoint remains a documented false negative (see the baseline no-contract results).
 
 ## Reproducing the evaluation
 

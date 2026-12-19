@@ -995,7 +995,36 @@ def _find_rows(
             values = tuple(str(row.get(column)) for column in columns)
             if all(row.get(column) is not None for column in columns) and values == components:
                 matches.append((table, row, values))
-    return matches
+    if matches:
+        return matches
+    # Natural-key fallback: an API may expose a unique natural key (username,
+    # slug, title) while the table's declared primary key is a surrogate. Only
+    # single-column UNIQUE constraints are identifiers; composite, partial and
+    # expression indexes were already rejected by schema introspection. Any
+    # ambiguity across rows, tables or columns stays ambiguous.
+    if len(components) != 1:
+        return []
+    value = components[0]
+    natural: dict[tuple[str, tuple[str, ...]], tuple[str, dict[str, Any], tuple[str, ...]]] = {}
+    for table, declared in sorted(schema.tables.items()):
+        primary_key = declared.primary_key
+        if not primary_key:
+            continue
+        unique_columns = [column.name for column in declared.columns if not column.primary_key and column.unique]
+        if not unique_columns:
+            continue
+        for row in rows.get(table, []):
+            if not all(row.get(column) is not None for column in primary_key):
+                continue
+            for column in unique_columns:
+                cell = row.get(column)
+                if cell is None or isinstance(cell, bool):
+                    continue
+                if isinstance(cell, (str, int)) and str(cell) == value:
+                    pk_values = tuple(str(row.get(key)) for key in primary_key)
+                    natural.setdefault((table, pk_values), (table, row, pk_values))
+                    break
+    return list(natural.values())
 
 
 @dataclass
@@ -1229,7 +1258,7 @@ def discover_relationships(
         if len(matches) != 1:
             graph.inconclusive.setdefault(
                 key,
-                "ambiguous row mapping: the public identifier matches more than one declared primary-key row"
+                "ambiguous row mapping: the public identifier matches more than one unique row"
                 if len(matches) > 1
                 else "no unique database row maps to the API resource",
             )

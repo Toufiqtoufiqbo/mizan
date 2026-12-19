@@ -42,6 +42,7 @@ from mizan.core import (
 )
 from mizan.engine_helpers import (
     READ_METHOD,
+    collection_type_hint,
     contains_object,
 )
 from mizan.engine_helpers import dedupe as _dedupe
@@ -67,7 +68,7 @@ from mizan.patching import render as patch_render
 from mizan.proof import ProofBundle
 from mizan.races import RaceOutcome, detect_race, looks_single_use, run_concurrently
 from mizan.regression import render_test as regression_render
-from mizan.taint import Ledger, TaintAnalyzer, WriteEvent
+from mizan.taint import Ledger, TaintAnalyzer, WriteEvent, redact_sensitive_values, redacted_event_dict
 from mizan.target import Target
 from mizan.tokens import mask_authorization
 from mizan.traffic import TrafficLog, TrafficRecord
@@ -141,6 +142,9 @@ class Mizan:
         #: for L4/L6 evidence. Never used as a substitute for a post-mutation
         #: readback.
         self.db_rows: dict[str, list[dict[str, Any]]] = {}
+        #: Database schema observed at learning time, used to resolve a row by
+        #: its declared primary key (e.g. for identity-row write ownership).
+        self.db_schema: Any | None = None
         #: Eligible checks per law, computed before the probes run.
         self.eligible_by_law: dict[str, int] = {}
         #: How many requests the engine sent - the cost of a finding.
@@ -205,6 +209,7 @@ class Mizan:
         if schema is not None and hasattr(self.attributor, "rows"):
             db_rows = {name: self.attributor.rows(name) for name in schema.tables}
         self.db_rows = db_rows
+        self.db_schema = schema
         # Phase V.2: an operator-supplied contract is configuration, not a hint.
         # It must describe this database, and a bad declaration stops the scan
         # instead of silently running with different semantics.
@@ -469,6 +474,11 @@ class Mizan:
                 if resource is None:
                     continue
                 key = resource.key
+                if law == "L2" and self._identity_write_owner(key) is not None:
+                    # A declared identity anchor establishes write ownership
+                    # of an identity row; it does not assert read ownership
+                    # semantics for profile representations.
+                    continue
                 if not self._ownership_unresolved(key) or not self._ownership_relevant(key, resource):
                     continue
                 principal = self._representative_principal(key, record.principal)
@@ -575,11 +585,14 @@ class Mizan:
             elif method in {"POST", "PUT", "PATCH"} and any(isinstance(record.body, dict) for record in records):
                 if method == "POST" and "{id}" not in _template:
                     continue
-                for _url, resource in self._candidate_urls(method, _template, records):
-                    if resource is None or not resource.owner:
+                for _url, resource in self._l3_candidate_urls(method, _template, records):
+                    if resource is None:
                         continue
-                    for attacker in attackers:
-                        if attacker.id == resource.owner or not attacker.token:
+                    owner, basis = self._write_target_owner_info(resource.key)
+                    if owner is None:
+                        continue
+                    for attacker in self._l3_attackers(method, _template, records, resource, owner, basis):
+                        if attacker.id == owner or not attacker.token or not self._is_testable(attacker):
                             continue
                         l3_checks.add(("L3", "write", resource.key, attacker.id))
         for law, action, resource, principal, _reason in self._unresolved_checks():
@@ -1232,16 +1245,18 @@ class Mizan:
             if working is not record:
                 record = working
                 body = record.body if isinstance(record.body, dict) else body
-            for url, resource in self._candidate_urls(method, template, records):
-                if resource is None or not resource.owner:
+            for url, resource in self._l3_candidate_urls(method, template, records):
+                if resource is None:
                     continue
-                owner = resource.owner
-                for attacker in self.target.principals:
+                owner, basis = self._write_target_owner_info(resource.key)
+                if owner is None:
+                    continue
+                for attacker in self._l3_attackers(method, template, records, resource, owner, basis):
                     if attacker.id == owner or not attacker.token:
                         continue
                     if not self._is_testable(attacker):
                         continue
-                    candidate = (attacker.id, resource.key, method)
+                    candidate = (attacker.id, resource.key, method, template)
                     if candidate in seen:
                         continue
                     seen.add(candidate)
@@ -1306,34 +1321,45 @@ class Mizan:
                         )
                         continue
                     row_key = mapped_resource
+                    ownership_basis = "ownership_graph"
                     if self.graph is not None:
                         # Graph-backed mode: the graph is the only ownership
                         # source. A legacy row_owner hint never decides here.
                         state = self.graph.owner_state(row_key)
-                        if state is not EvidenceState.CONFIRMED:
-                            self._inconclusive(
-                                "L3",
-                                row_key,
-                                f"ownership is {state.value}",
-                                action=event.action,
-                                principal=attacker.id,
-                            )
-                            continue
-                        owner = self.graph.owner_of(row_key)
-                        if owner is None:
-                            self._inconclusive(
-                                "L3",
-                                row_key,
-                                "ownership is CONFIRMED but not unique",
-                                action=event.action,
-                                principal=attacker.id,
-                            )
-                            continue
+                        if state is EvidenceState.CONFIRMED:
+                            owner = self.graph.owner_of(row_key)
+                            if owner is None:
+                                self._inconclusive(
+                                    "L3",
+                                    row_key,
+                                    "ownership is CONFIRMED but not unique",
+                                    action=event.action,
+                                    principal=attacker.id,
+                                )
+                                continue
+                        else:
+                            # Declared identity metadata may establish that an
+                            # identity row belongs to an anchored principal
+                            # for write authorization. Without the declaration
+                            # (and a unique row+anchor) this is None.
+                            owner = self._identity_write_owner(row_key)
+                            if owner is not None:
+                                ownership_basis = "declared_identity_row"
+                            else:
+                                self._inconclusive(
+                                    "L3",
+                                    row_key,
+                                    f"ownership is {state.value}",
+                                    action=event.action,
+                                    principal=attacker.id,
+                                )
+                                continue
                     else:
                         owner = event.row_owner
                         if owner is None:
                             known = self.policy.resource(row_key) or self.policy.resource(event.resource_key)
                             owner = known.owner if known else None
+                        ownership_basis = "row_owner"
                     if owner is None:
                         self._inconclusive(
                             "L3",
@@ -1372,6 +1398,19 @@ class Mizan:
                         if self.graph is not None
                         else []
                     )
+                    if ownership_basis == "declared_identity_row" and self.graph is not None:
+                        ownership_evidence = sorted(
+                            set(ownership_evidence)
+                            | {
+                                evidence
+                                for relation in self.graph.relationships
+                                if relation.type is RelationshipType.MEMBER_OF
+                                and relation.subject == owner
+                                and relation.state is EvidenceState.CONFIRMED
+                                for evidence in relation.evidence
+                            }
+                        )
+                    recorded_body = redact_sensitive_values(probe_body)
                     violations.append(
                         Violation(
                             law="L3",
@@ -1388,7 +1427,8 @@ class Mizan:
                                 "attacker_status": response.status_code,
                                 "columns": sorted(event.columns),
                                 "owner": owner,
-                                "event": event.to_dict(),
+                                "ownership_basis": ownership_basis,
+                                "event": redacted_event_dict(event),
                                 "ownership_evidence": ownership_evidence,
                                 "resource_mapping": {
                                     "database_table": event.table,
@@ -1404,7 +1444,7 @@ class Mizan:
                                     headers=mask_authorization(
                                         {"Authorization": f"Bearer {attacker.token}"}, attacker.id
                                     ),
-                                    body=probe_body,
+                                    body=recorded_body,
                                     status=response.status_code,
                                     note="cross-identity write",
                                 )
@@ -2136,6 +2176,153 @@ class Mizan:
                 return record
         return records[0]
 
+    def _write_target_owner_info(self, resource_key: str) -> tuple[str | None, str]:
+        """Return the L3 write owner and its evidence basis for a resource."""
+        if self.graph is None:
+            known = self.policy.resource(resource_key)
+            return (known.owner if known is not None else None), "legacy"
+        if self.graph.owner_state(resource_key) is EvidenceState.CONFIRMED:
+            owner = self.graph.owner_of(resource_key)
+            if owner is not None:
+                return owner, "ownership_graph"
+            return None, "unresolved"
+        owner = self._identity_write_owner(resource_key)
+        if owner is not None:
+            return owner, "declared_identity_row"
+        return None, "unresolved"
+
+    def _write_target_owner(self, resource_key: str) -> str | None:
+        """Owner allowed to drive an L3 target check for this resource.
+
+        The ownership graph remains authoritative. A declared identity anchor
+        additionally establishes write ownership of the anchored identity row
+        itself; it is never inferred without the declaration.
+        """
+        return self._write_target_owner_info(resource_key)[0]
+
+    def _l3_attackers(
+        self,
+        method: str,
+        template: str,
+        records: list[TrafficRecord],
+        resource: Resource,
+        owner: str,
+        basis: str,
+    ) -> list[Principal]:
+        """Principals to test against one L3 target.
+
+        Ordinary confirmed-ownership targets keep the existing exhaustive
+        cross-identity probing. A target owned only through a declared identity
+        anchor is probed conservatively: only a principal already observed
+        making a successful write to that target in learning is replayed, so
+        the scanner does not invent new write attempts against identity rows.
+        """
+        if basis != "declared_identity_row":
+            return [p for p in self.target.principals if self._is_testable(p)]
+        observed: set[str] = set()
+        template_segments = [segment for segment in template.split("/") if segment]
+        if "{id}" in template_segments:
+            position = template_segments.index("{id}")
+            for record in records:
+                if not (200 <= record.status < 400) or not record.principal:
+                    continue
+                path_segments = [segment for segment in record.path.split("?")[0].split("/") if segment]
+                if position < len(path_segments) and path_segments[position] == resource.id:
+                    if record.principal != owner:
+                        observed.add(record.principal)
+        return [p for p in self.target.principals if p.id in observed and self._is_testable(p)]
+
+    def _identity_write_owner(self, resource_key: str) -> str | None:
+        """The anchored principal whose identity row backs this resource.
+
+        Requires a declared identity endpoint/field (confirmed MEMBER_OF
+        anchors), a unique row mapping for the resource, and a unique matching
+        anchored row. Ambiguity resolves to ``None``.
+        """
+        contract = self.relationship_contract
+        if self.graph is None or contract is None or contract.identity is None or self.db_schema is None:
+            return None
+        mapping = self.graph.resource_rows.get(resource_key)
+        if mapping is None:
+            return None
+        table, pk_values = mapping
+        declared = self.db_schema.get(table)
+        if declared is None or not declared.primary_key:
+            return None
+        rows = self.db_rows.get(table, [])
+        matching_rows = [
+            row
+            for row in rows
+            if all(row.get(column) is not None for column in declared.primary_key)
+            and tuple(str(row.get(column)) for column in declared.primary_key) == tuple(pk_values)
+        ]
+        if len(matching_rows) != 1:
+            return None
+        row = matching_rows[0]
+        owners: set[str] = set()
+        for relation in self.graph.relationships:
+            if relation.type is not RelationshipType.MEMBER_OF or relation.state is not EvidenceState.CONFIRMED:
+                continue
+            if relation.subject not in self.policy.principals:
+                continue
+            entity = str(relation.object)
+            if "=" not in entity:
+                continue
+            left, value = entity.split("=", 1)
+            if ":" not in left:
+                continue
+            anchor_table, column = left.rsplit(":", 1)
+            if anchor_table == table and column in row and str(row.get(column)) == value:
+                owners.add(relation.subject)
+        if len(owners) != 1:
+            return None
+        return next(iter(owners))
+
+    def _l3_candidate_urls(
+        self, method: str, template: str, records: list[TrafficRecord]
+    ) -> list[tuple[str, Resource | None]]:
+        """Concrete write targets supported by successful learned traffic.
+
+        A response-less write (204/empty) does not identify its own target.
+        For a single placeholder, use the concrete identifier observed at that
+        position in successful learning requests, match it to exactly one
+        policy resource of the template's collection type, and keep the
+        concrete URL. This avoids arbitrary writes to every resource in the
+        catalog while resolving path-only targets. Multiple placeholders keep
+        the historical substitution behaviour.
+        """
+        if "{id}" not in template or template.count("{id}") > 1:
+            return self._candidate_urls(method, template, records)
+        template_segments = [segment for segment in template.split("/") if segment]
+        if "{id}" not in template_segments:
+            return self._candidate_urls(method, template, records)
+        position = template_segments.index("{id}")
+        type_hint = collection_type_hint(template)
+        candidates: list[tuple[str, Resource | None]] = []
+        seen: set[tuple[str, str]] = set()
+        for record in records:
+            if not (200 <= record.status < 400):
+                continue
+            path_segments = [segment for segment in record.path.split("?")[0].split("/") if segment]
+            if position >= len(path_segments):
+                continue
+            value = path_segments[position]
+            matches = [
+                resource
+                for resource in self.policy.resources.values()
+                if resource.id == value and (type_hint is None or resource.type == type_hint)
+            ]
+            if len(matches) != 1:
+                continue  # unknown or ambiguous target: never guess
+            resource = matches[0]
+            url = self._url(record.path)
+            key = (url, resource.key)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidates.append((url, resource))
+        return candidates
+
     def _candidate_urls(
         self, method: str, template: str, records: list[TrafficRecord]
     ) -> list[tuple[str, Resource | None]]:
@@ -2147,8 +2334,7 @@ class Mizan:
         """
         if "{id}" not in template:
             return [(self._url(record.path), record.resource) for record in records]
-        prefix = template.split("{id}")[0].rstrip("/")
-        type_hint = prefix.split("/")[-1] if prefix else None
+        type_hint = collection_type_hint(template)
         candidates: list[tuple[str, Resource | None]] = []
         for resource in self.policy.resources.values():
             if type_hint and resource.type != type_hint:

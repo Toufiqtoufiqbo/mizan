@@ -297,9 +297,12 @@ The current external validation records are
 `docs/reports/PHASE3_INDEPENDENT_ADOPTION_REPORT.md` (Phase 3 clean install,
 independent VAmPI application evaluation and adoption verdict). Phase 3 ran
 Mizan against pinned, unmodified VAmPI (MIT) using a disposable copy/database:
-scoped L2/L3 matrix raw counts were TP=2, FP=0, FN=1, TN=3; replay 2/2; the
-missed L3 password-update write is documented as a generic-probe limitation,
-and unsupported laws are `NOT EVALUATED`. Independent adopter validation (an
+scoped L2/L3 matrix raw counts were TP=2, FP=0, FN=1, TN=3; replay 2/2.
+Phase 3.1 fixed the generic L3 path/natural-key/204 gap: with a generic
+declared identity contract the updated VAmPI evaluation reports TP=3, FP=0,
+FN=0, TN=3 and replay 3/3; without that metadata the original false negative
+remains documented. See `docs/reports/PHASE3_1_VERIFICATION_REPORT.md`.
+Unsupported laws are `NOT EVALUATED`. Independent adopter validation (an
 unaffiliated developer using Mizan) remains `BLOCKED`.
 
 Testing somebody else's application is what exposed six real defects in the

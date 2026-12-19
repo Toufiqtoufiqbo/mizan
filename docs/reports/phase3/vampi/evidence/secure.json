@@ -84,6 +84,17 @@
       "bob"
     ]
   },
+  "relationship_contract": {
+    "path": "mizan-relationships.json",
+    "sha256": "26086d3d71c06fe467cc650723146ecf923d2da95ca18c11f8c964c06274caad",
+    "content": {
+      "version": 1,
+      "identity": {
+        "endpoint": "/me",
+        "field": "data.username"
+      }
+    }
+  },
   "ground_truth_verification": {
     "variant": "secure",
     "variant_value": "0",
@@ -133,14 +144,14 @@
     ],
     "holds": true
   },
-  "runtime_seconds": 6.393,
-  "peak_memory_bytes": 143028224,
+  "runtime_seconds": 4.409,
+  "peak_memory_bytes": 142794752,
   "peak_memory_note": "sum of the peak working sets of the application process tree (4 processes, including launchers) - an upper bound",
   "requests": {
     "bootstrap": 2,
     "learning": 21,
-    "attack": 2,
-    "total": 25,
+    "attack": 6,
+    "total": 29,
     "budget": 60,
     "budget_exhausted": false
   },
@@ -148,8 +159,8 @@
     "learning_operations": 21,
     "resources_discovered": 3,
     "resources_owned": 1,
-    "probe_candidates": 2,
-    "probes_executed": 1,
+    "probe_candidates": 3,
+    "probes_executed": 2,
     "budget_exhausted": false,
     "meaningful": true,
     "resources_with_ownership_evidence": 1,
@@ -158,8 +169,8 @@
     "ownership_ambiguous": 0,
     "sharing_explained": 0,
     "inconclusive_checks": 0,
-    "identity_anchors_unresolved": 2,
-    "ownership_semantics_missing": 0,
+    "identity_anchors_unresolved": 0,
+    "ownership_semantics_missing": 2,
     "resource_row_mapping_ambiguous": 0,
     "sharing_semantics_ambiguous": 0,
     "laws": {
@@ -181,25 +192,26 @@
         "resolution_rate": 1.0
       },
       "L3": {
-        "eligible": 0,
-        "attempted": 0,
-        "decided": 0,
+        "eligible": 2,
+        "attempted": 2,
+        "decided": 2,
         "allowed_by_grant": 0,
         "findings": 0,
         "inconclusive": 0,
-        "executed": 0,
+        "executed": 1,
         "supported": true,
         "skipped": false,
-        "state": "supported_not_exercised",
-        "resolved": 0,
+        "state": "executed",
+        "resolved": 2,
         "unresolved": 0,
         "pending": 0,
-        "attempt_rate": null,
-        "resolution_rate": null
+        "attempt_rate": 1.0,
+        "resolution_rate": 1.0
       }
     },
     "executed_laws": [
-      "L2"
+      "L2",
+      "L3"
     ],
     "l7_categories": {
       "cache": "unsupported",
@@ -207,7 +219,7 @@
       "metrics": "unsupported",
       "queue": "unsupported"
     },
-    "resolved_checks": 1,
+    "resolved_checks": 3,
     "unresolved_checks": 0,
     "pending_checks": 0
   },
@@ -222,8 +234,8 @@
     "resources": 3,
     "relationships": 4,
     "by_state": {
-      "CONFIRMED": 1,
-      "CANDIDATE": 3,
+      "CONFIRMED": 4,
+      "CANDIDATE": 0,
       "AMBIGUOUS": 0,
       "CONTRADICTED": 0,
       "UNKNOWN": 0
@@ -232,25 +244,37 @@
     "candidate_ownership_edges": 0,
     "ambiguous_relationships": 0,
     "contradicted_relationships": 0,
-    "unattributed_resources": 5,
-    "resource_row_mappings": 0,
+    "unattributed_resources": 2,
+    "resource_row_mappings": 3,
     "sources": {
-      "candidate_identity_observation": 3,
-      "response_claim": 1
+      "identity_anchor": 2,
+      "response_claim": 1,
+      "sqlite_foreign_key": 1
     },
     "inconclusive": {
-      "identity:alice": "identity endpoint/field not declared; no confirmed anchor",
-      "identity:bob": "identity endpoint/field not declared; no confirmed anchor",
-      "{id}:alice": "no unique database row maps to the API resource",
-      "{id}:bob": "no unique database row maps to the API resource",
-      "{id}:bob-vampi-book-1": "no unique database row maps to the API resource"
+      "users:alice": "ownership cannot be established from semantic evidence",
+      "users:bob": "ownership cannot be established from semantic evidence"
     },
     "inconclusive_checks": [],
     "authorization_outcomes": [
       {
         "law": "L2",
         "action": "read",
-        "resource": "{id}:bob-vampi-book-1",
+        "resource": "books:bob-vampi-book-1",
+        "principal": "alice",
+        "outcome": "DECIDED"
+      },
+      {
+        "law": "L3",
+        "action": "write",
+        "resource": "users:bob",
+        "principal": "alice",
+        "outcome": "DECIDED"
+      },
+      {
+        "law": "L3",
+        "action": "write",
+        "resource": "users:alice",
         "principal": "alice",
         "outcome": "DECIDED"
       }

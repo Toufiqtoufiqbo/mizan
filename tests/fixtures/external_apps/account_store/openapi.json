@@ -1,0 +1,70 @@
+{
+  "openapi": "3.0.3",
+  "info": {"title": "Account Store", "version": "1.0.0"},
+  "servers": [{"url": "http://127.0.0.1:8000"}],
+  "components": {
+    "securitySchemes": {"bearerAuth": {"type": "http", "scheme": "bearer"}},
+    "schemas": {
+      "Login": {
+        "type": "object",
+        "properties": {
+          "username": {"type": "string", "example": "alice"},
+          "password": {"type": "string", "example": "alice-secret"}
+        }
+      },
+      "PasswordUpdate": {
+        "type": "object",
+        "properties": {"password": {"type": "string", "example": "new-password"}}
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {"summary": "Health", "responses": {"200": {"description": "OK"}}}
+    },
+    "/login": {
+      "post": {
+        "summary": "Exchange credentials for a token",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Login"}}}
+        },
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/me": {
+      "get": {
+        "security": [{"bearerAuth": []}],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/accounts": {
+      "get": {
+        "security": [{"bearerAuth": []}],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/accounts/{username}": {
+      "get": {
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name": "username", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {"200": {"description": "OK"}}
+      }
+    },
+    "/accounts/{username}/password": {
+      "put": {
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name": "username", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PasswordUpdate"}}}
+        },
+        "responses": {"204": {"description": "Updated"}}
+      }
+    }
+  }
+}

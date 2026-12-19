@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "launch": {
+    "command": [
+      "{python}",
+      "{fixture}/app.py",
+      "--db",
+      "{database}",
+      "--port",
+      "{port}",
+      "--variant",
+      "{variant}"
+    ],
+    "health_path": "/health",
+    "health_timeout": 30,
+    "database": {"backend": "sqlite", "filename": "application.sqlite"}
+  },
+  "spec": {"kind": "file", "path": "{fixture}/openapi.json"},
+  "variants": {
+    "clean": [],
+    "cross_write": ["L3"],
+    "self_service": [],
+    "noop": [],
+    "unrelated": [],
+    "no_owner": [],
+    "no_owner_self": []
+  },
+  "identities": {
+    "alice": {"username": "alice", "password": "alice-secret", "roles": ["user"]},
+    "bob": {"username": "bob", "password": "bob-secret", "roles": ["user"]},
+    "root": {"username": "root", "password": "root-secret", "roles": ["admin"]}
+  },
+  "required_identities": ["alice", "bob"]
+}

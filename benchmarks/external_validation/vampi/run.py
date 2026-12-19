@@ -39,6 +39,7 @@ HERE = Path(__file__).resolve().parent
 REPOSITORY_ROOT = HERE.parents[2]
 TEMPLATE = HERE / "mizan-validation.template.json"
 GROUND_TRUTH = HERE / "ground_truth.json"
+RELATIONSHIP_CONTRACT = HERE / "mizan-relationships.json"
 TARGET_COMMIT = "9d79f9dc3cdab2ed27028d52586bf2368cff3aa6"
 TARGET_REPO = "https://github.com/erev0s/VAmPI"
 TARGET_LICENSE = "MIT"
@@ -556,6 +557,7 @@ def run_variant(
     ground_truth: dict[str, Any],
     *,
     budget: int,
+    contract: Path | None = None,
 ) -> dict[str, Any]:
     from benchmarks.cross_framework.runner import peak_memory
 
@@ -568,6 +570,15 @@ def run_variant(
         copy_tracked(source, fixture)
         manifest = load_manifest_template(target_python, passwords)
         (fixture / "mizan-validation.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        contract_info: dict[str, Any] | None = None
+        if contract is not None:
+            contract_data = json.loads(contract.read_text(encoding="utf-8"))
+            (fixture / "mizan-relationships.json").write_text(json.dumps(contract_data, indent=2), encoding="utf-8")
+            contract_info = {
+                "path": contract.name,
+                "sha256": hashlib.sha256(contract.read_bytes()).hexdigest(),
+                "content": contract_data,
+            }
 
         def observer(twin: Any) -> None:
             tokens = seed_vampi(twin.base_url, fixture / "database" / "database.db", passwords)
@@ -598,6 +609,7 @@ def run_variant(
             "expected_variant_value": str(ground_truth["variants"][variant]["expected_variant_value"]),
             "ground_truth_verification": ground_truth_verification,
             "secret_free_manifest": secret_free_manifest(manifest, target_python),
+            "relationship_contract": contract_info,
             "seeded_identities": sorted(passwords),
             "seeded_ok": bool(seeded.get("verified")),
             "runtime_seconds": round(elapsed, 3),
@@ -700,11 +712,18 @@ def render_markdown(report: dict[str, Any]) -> str:
     ground_truth = report["ground_truth"]
     matrix = ground_truth.get("matrix") or ground_truth
     lines = [
-        "# Phase 3 — independent external application evaluation: VAmPI",
+        "# Phase 3.1 - independent external application evaluation: VAmPI",
         "",
         f"Generated: {environment['generated_at']}",
         f"Mīzān commit: `{environment.get('harness_commit')}`",
         f"Budget per scan: {report['budget']} requests",
+        "",
+        "Relationship contract metadata: "
+        + (
+            f"`{report['relationship_contract']['path']}` (sha256 `{report['relationship_contract']['sha256']}`)"
+            if report.get("relationship_contract", {}).get("path")
+            else "none (baseline configuration)"
+        ),
         "",
         "## Target identity",
         "",
@@ -868,14 +887,44 @@ def render_markdown(report: dict[str, Any]) -> str:
     ]
     for item in matrix.get("not_evaluated", []):
         lines.append(f"- **{item['surface']}** ({item['law']}): {item['status']} — {item['reason']}")
-    lines += [f"- {item}" for item in matrix.get("limitations", [])]
+    contract_supplied = bool(report.get("relationship_contract", {}).get("path"))
+    for item in matrix.get("limitations", []):
+        if item.startswith("No relationship contract was supplied for VAmPI"):
+            if contract_supplied:
+                lines.append(
+                    "- The evaluation supplied only the generic identity declaration (`/me`, `data.username`); "
+                    "it declares no ownership columns or sharing grants. Identity-row write ownership is "
+                    "conservative (only observed cross-identity write principals are replayed), and public "
+                    "profile reads are not inferred as L2 ownership."
+                )
+            else:
+                lines.append(f"- {item}")
+            continue
+        lines.append(f"- {item}")
+    password_detected = any(
+        decision.get("id") == "vulnerable-password-write" and decision.get("outcome") == "TP"
+        for variant in report["variants"]
+        for decision in variant["comparison"]["decisions"]
+    )
+    if password_detected:
+        lines += [
+            "",
+            "The vulnerable-mode password update is detected generically: learning observed the 204 "
+            "write path, natural-key mapping resolved `username` to the numeric account row, the "
+            "declared identity anchor established the victim principal's write ownership, before/after "
+            "database attribution confirmed the mutation, and replay confirmed the same table/row/column "
+            "change without an HTTP readback. Without the identity declaration the endpoint remains a "
+            "documented false negative (see the baseline no-contract results).",
+        ]
+    else:
+        lines += [
+            "",
+            "In particular, the vulnerable-mode password-update endpoint is a real L3 cross-user write "
+            "in VAmPI, but without declared identity/ownership metadata Mīzān's L3 probe has no confirmed "
+            "owner for the account row; the result is recorded as a false negative rather than forced "
+            "through an application-specific rule.",
+        ]
     lines += [
-        "",
-        "In particular, the vulnerable-mode password-update endpoint is a real L3 "
-        "cross-user write in VAmPI, but Mīzān's L3 probe requires an owned resource "
-        "identifier/ownership mapping that this endpoint does not expose in its "
-        "response; the result is recorded as a false negative rather than forced "
-        "through an application-specific rule.",
         "",
         "## Reproducing the evaluation",
         "",
@@ -914,6 +963,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Python interpreter with VAmPI requirements installed.",
     )
     parser.add_argument("--budget", type=int, default=DEFAULT_BUDGET)
+    parser.add_argument(
+        "--relationship-contract",
+        choices=["identity", "none"],
+        default="identity",
+        help="Declaration supplied to the disposable copy: generic identity contract or none.",
+    )
     parser.add_argument("--json", type=Path, default=None)
     parser.add_argument("--markdown", type=Path, default=None)
     parser.add_argument("--evidence-dir", type=Path, default=None)
@@ -942,10 +997,28 @@ def main(argv: list[str] | None = None) -> int:
     completed = subprocess.run([str(target_python_path), "--version"], capture_output=True, text=True, timeout=30)
     target_python_version = completed.stdout.strip() or completed.stderr.strip()
 
+    contract_path = RELATIONSHIP_CONTRACT if arguments.relationship_contract == "identity" else None
+    contract_report = (
+        {
+            "mode": arguments.relationship_contract,
+            "path": contract_path.name,
+            "sha256": hashlib.sha256(contract_path.read_bytes()).hexdigest(),
+            "content": json.loads(contract_path.read_text(encoding="utf-8")),
+        }
+        if contract_path is not None
+        else {"mode": "none"}
+    )
     variants: list[dict[str, Any]] = []
     for variant in ("secure", "vulnerable"):
         print(f"VAmPI / {variant} ...", flush=True)
-        item = run_variant(source_path, target_python_path, variant, ground_truth, budget=arguments.budget)
+        item = run_variant(
+            source_path,
+            target_python_path,
+            variant,
+            ground_truth,
+            budget=arguments.budget,
+            contract=contract_path,
+        )
         variants.append(item)
         print(
             f"    verdict={item['verdict']} findings={item['finding_count']} "
@@ -980,6 +1053,7 @@ def main(argv: list[str] | None = None) -> int:
             "defined_before_scan": True,
             "matrix": ground_truth,
         },
+        "relationship_contract": contract_report,
         "variants": variants,
         "totals": aggregate(variants),
         "json_path": display_path(json_path),
@@ -998,6 +1072,7 @@ def main(argv: list[str] | None = None) -> int:
             "ground_truth_sha256": ground_truth_sha256,
             "variant": variant["variant"],
             "secret_free_manifest": variant["secret_free_manifest"],
+            "relationship_contract": variant["relationship_contract"],
             "ground_truth_verification": variant["ground_truth_verification"],
             "runtime_seconds": variant["runtime_seconds"],
             "peak_memory_bytes": variant["peak_memory_bytes"],

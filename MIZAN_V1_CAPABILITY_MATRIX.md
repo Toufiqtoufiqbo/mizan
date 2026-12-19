@@ -55,11 +55,17 @@ variable, SQLite path template, variant-value mapping and YAML OpenAPI support.
 The pre-defined scoped L2/L3 ground-truth matrix (two cross-user reads and one
 cross-user password write per variant) was independently verified over HTTP.
 
-- Observed raw counts: TP=2, FP=0, FN=1, TN=3; replay 2/2; no unresolved
-  checks; secure `CLEAN`, vulnerable `FINDINGS` (`L2` only).
-- The vulnerable-mode password-update L3 write is a documented false negative
-  because the generic probe has no owned resource identifier/ownership mapping
-  for that endpoint.
+- Observed raw counts in Phase 3: TP=2, FP=0, FN=1, TN=3; replay 2/2.
+- Phase 3.1 added generic natural-key row mapping, version-aware path/resource
+  inference, conservative path-only write-target resolution, identity-row write
+  ownership via declared identity metadata, credential redaction and
+  database-diff replay. Updated VAmPI evaluation (same ground truth, generic
+  `/me` identity declaration): TP=3, FP=0, FN=0, TN=3; replay 3/3; without the
+  identity declaration the baseline retains the documented L3 FN and explicit
+  unresolved ownership checks.
+- Write-only effects require a supported evidence provider and baseline
+  restore; identity-row write probing is conservative (observed cross-identity
+  writing principals only, no inferred L2 profile ownership).
 - L1 and L4-L7 are `NOT EVALUATED`; precision/recall are `NOT COMPUTED` from
   the incomplete/scoped matrix.
 - This is independent application evaluation, not independent adopter
