@@ -229,14 +229,16 @@ Per variant:
 - **Independent adopter validation is BLOCKED:** no unaffiliated developer has
   installed Mīzān and evaluated their own application. This requires a real
   external participant and cannot be fabricated by an author-run evaluation.
-- Default CI has not yet run on this branch (PR is draft); local verification
-  is recorded above and CI will run on the draft PR.
+- CI runs on draft PR #24; mandatory stages remain deterministic and
+  self-contained and the opt-in external-target job is skipped by design.
+  Local verification is recorded above.
 
 ## Commit and PR
 
 - Implementation commit: `20a0693845904962ab5a490c8e2414f71dd00816`
   (`feat(validation): Phase 3 adoption readiness and VAmPI evaluation harness`)
-- Evaluation artifacts and this report are committed to the same branch after
-  the implementation commit; branch head SHA and PR URL:
-  https://github.com/Toufiqtoufiqbo/mizan/pull/24
+- Evaluation artifacts and report commit:
+  `7122dbf5671fadff9ff6fe6821adfaee41223327`
+  (`docs(phase3): record VAmPI evaluation evidence and adoption report`)
+- Draft PR: https://github.com/Toufiqtoufiqbo/mizan/pull/24
 - The branch is intentionally not merged into `main`.
