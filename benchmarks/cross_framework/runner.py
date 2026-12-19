@@ -57,26 +57,57 @@ def launch_for(framework: Framework, credentials: dict[str, str]) -> LaunchSpec:
 # --------------------------------------------------------------------------- #
 
 
-def peak_memory(process: Any) -> tuple[int | None, str]:
-    """The peak working set of a child process, when the platform can tell us.
+def _process_tree_pids(pid: int) -> list[int]:
+    """The application process and its descendants.
 
-    Returns the number of bytes and a note saying where the number came from.
-    A measurement that cannot be made is reported as unavailable - never as
-    zero.
+    A Python virtual environment on Windows runs the interpreter through a
+    small launcher process, so the process started by ``Popen`` is not the
+    process doing the work. Measuring the tree avoids reporting the launcher's
+    footprint as the application's.
+    """
+    try:
+        import psutil
+    except ImportError:  # pragma: no cover - psutil is a dev dependency
+        return [pid]
+    try:
+        children = psutil.Process(pid).children(recursive=True)
+    except Exception:
+        return [pid]
+    return [pid, *(child.pid for child in children)]
+
+
+def peak_memory(process: Any) -> tuple[int | None, str]:
+    """The peak working set of the application process tree, when the platform can tell us.
+
+    Every live process in the application tree is included because a launcher
+    can sit between the started process and the interpreter. The sum of peaks
+    is an upper bound on the simultaneous footprint. A measurement that cannot
+    be made is reported as unavailable - never as zero.
     """
     if process is None:
         return None, "the application was not running when the measurement was taken"
     pid = getattr(process, "pid", None)
     if not pid:
         return None, "the application process has no identifier"
+    pids = _process_tree_pids(int(pid))
     if os.name == "nt":
-        value = _windows_peak(pid)
-        if value is None:
+        values = [value for value in (_windows_peak(item) for item in pids) if value is not None]
+        if not values:
             return None, "the Windows kernel did not report a peak working set"
-        return value, "the peak working set reported by the Windows kernel"
-    value = _linux_peak(pid)
-    if value is not None:
-        return value, "the peak resident set size reported by /proc"
+        if len(values) > 1:
+            return sum(values), (
+                "sum of the peak working sets of the application process tree "
+                f"({len(values)} processes, including launchers) - an upper bound"
+            )
+        return values[0], "the peak working set reported by the Windows kernel"
+    values = [value for value in (_linux_peak(item) for item in pids) if value is not None]
+    if values:
+        if len(values) > 1:
+            return sum(values), (
+                "sum of the peak resident set sizes of the application process tree "
+                f"({len(values)} processes, including launchers) - an upper bound"
+            )
+        return values[0], "the peak resident set size reported by /proc"
     value = _posix_peak()
     if value is not None:
         return value, "the maximum resident set size of every child process - an upper bound, not this one alone"

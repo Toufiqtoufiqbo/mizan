@@ -308,7 +308,7 @@ def render_markdown(report: dict[str, Any]) -> str:
         "## Results per scenario",
         "",
         "| Application | Variant | Expected | Observed | Verdict | TP | FP | FN | Requests "
-        "(bootstrap/learning/attack) | Runtime (s) | App peak memory | Replay |",
+        "(bootstrap/learning/attack) | Runtime (s) | App tree peak memory | Replay |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for item in report["scenarios"]:
@@ -340,9 +340,11 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Total requests: {totals['requests_total']}",
         f"- Total runtime: {totals['runtime_seconds_total']} s (median scenario: {totals['runtime_seconds_median']} s)",
         "",
-        "Memory is the peak working set of the application child process measured while "
-        "it was running; where the platform does not expose it, the cell says so rather "
-        "than reporting zero.",
+        "Memory is the summed peak working set (or resident set size) of the application "
+        "process tree - the started process and its live descendants, including a Python "
+        "virtual-environment launcher when one is used - measured while it was running. "
+        "The sum of peaks is an upper bound on the simultaneous footprint. Where the "
+        "platform does not expose it, the cell says so rather than reporting zero.",
         "",
         "## Reproduction",
         "",

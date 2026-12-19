@@ -15,13 +15,16 @@ The full benchmark is a separate command:
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from benchmarks.cross_framework.check import check_results
 from benchmarks.cross_framework.report import aggregate, render_json, render_markdown, tree_digest
-from benchmarks.cross_framework.runner import generate_credentials, run_scenario
+from benchmarks.cross_framework.runner import generate_credentials, peak_memory, run_scenario
 from benchmarks.cross_framework.scenarios import EXPECTED, FRAMEWORKS, VARIANTS
 
 
@@ -321,6 +324,22 @@ def test_the_checker_rejects_zero_repetitions() -> None:
 # --------------------------------------------------------------------------- #
 # One live scenario
 # --------------------------------------------------------------------------- #
+
+
+def test_peak_memory_measures_the_whole_application_process_tree() -> None:
+    process = subprocess.Popen([sys.executable, "-c", "import time; data = bytearray(32_000_000); time.sleep(30)"])
+    try:
+        value: int | None = None
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            value, _note = peak_memory(process)
+            if value is not None and value > 20 * 1024 * 1024:
+                break
+            time.sleep(0.1)
+        assert value is not None and value > 20 * 1024 * 1024, value
+    finally:
+        process.kill()
+        process.wait(timeout=10)
 
 
 @pytest.mark.parametrize("framework", ["fastapi"])
