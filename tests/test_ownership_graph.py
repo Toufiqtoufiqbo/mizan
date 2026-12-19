@@ -448,3 +448,24 @@ def test_backward_compatible_policy_and_traffic_serialization() -> None:
         resource_owner="alice",
     )
     assert record.resource.owner == "alice"
+
+
+def test_declared_identity_field_supports_a_dotted_response_path(tmp_path: Path) -> None:
+    attributor = _make_db(
+        tmp_path / "db.sqlite",
+        "CREATE TABLE people (person_key TEXT PRIMARY KEY, username TEXT);",
+        {"people": [("p1", "alice"), ("p2", "bob")]},
+    )
+    schema = attributor.schema()
+    rows = {name: attributor.rows(name) for name in schema.tables}
+    contract = RelationshipContract.from_dict(
+        {"version": 1, "identity": {"endpoint": "/me", "field": "data.username"}}, strict=True
+    )
+    records = [
+        Observation("alice", {"status": "success", "data": {"username": "alice"}}, path="/me"),
+        Observation("bob", {"status": "success", "data": {"username": "bob"}}, path="/me"),
+    ]
+    graph = OwnershipGraph()
+    anchors = discover_anchors(graph, records, schema, rows, contract)
+    assert {anchor.principal for anchor in anchors.values()} == {"alice", "bob"}
+    assert all(anchor.column == "username" and anchor.table == "people" for anchor in anchors.values())

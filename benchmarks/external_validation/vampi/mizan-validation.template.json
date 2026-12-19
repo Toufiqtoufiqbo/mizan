@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "launch": {
+    "command": ["{target_python}", "{fixture}/app.py"],
+    "environment": {
+      "vulnerable": "{variant}",
+      "tokentimetolive": "3600",
+      "PYTHONUNBUFFERED": "1"
+    },
+    "workdir": "{fixture}",
+    "port_env": "port",
+    "health_path": "/",
+    "health_timeout": 60,
+    "variant_values": {"secure": "0", "vulnerable": "1"},
+    "database": {
+      "backend": "sqlite",
+      "path": "{fixture}/database/database.db"
+    }
+  },
+  "spec": {"kind": "file", "path": "{fixture}/openapi_specs/openapi3.yml"},
+  "variants": {
+    "secure": [],
+    "vulnerable": ["L2", "L3"]
+  },
+  "auth": {
+    "login_path": "/users/v1/login",
+    "method": "POST",
+    "username_field": "username",
+    "password_field": "password",
+    "token_field": "auth_token",
+    "header_name": "Authorization",
+    "scheme": "Bearer"
+  },
+  "exclude_paths": [
+    "/createdb",
+    "/users/v1/login",
+    "/users/v1/_debug",
+    "/users/v1/register"
+  ],
+  "identities": {
+    "alice": {
+      "username": "alice",
+      "password": "{alice_password}",
+      "roles": ["user"]
+    },
+    "bob": {
+      "username": "bob",
+      "password": "{bob_password}",
+      "roles": ["user"]
+    }
+  },
+  "required_identities": ["alice", "bob"]
+}

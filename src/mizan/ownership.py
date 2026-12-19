@@ -1031,7 +1031,12 @@ def discover_anchors(
             continue
         endpoint, field = contract.identity if contract is not None and contract.identity else ("", "")
         if endpoint and getattr(record, "path", None) == endpoint and isinstance(record.response, dict):
-            value = record.response.get(field)
+            value: Any = record.response
+            for part in field.split("."):
+                if not isinstance(value, dict):
+                    value = None
+                    break
+                value = value.get(part)
             if isinstance(value, (str, int)) and not isinstance(value, bool):
                 declared_values.setdefault(record.principal, set()).add(str(value))
         else:
